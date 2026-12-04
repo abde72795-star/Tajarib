@@ -85,10 +85,11 @@ class MainActivity : Activity() {
             value.contains("تصوير") -> R.drawable.ic_fluffy_camera
             value.contains("صورة") -> R.drawable.ic_fluffy_gallery
             value.contains("مكتبتي") || value.contains("مكتبة") -> R.drawable.ic_fluffy_book
-            value.contains("واجباتي") || value.contains("التقويم") || value.contains("مواعيدي") -> R.drawable.ic_fluffy_calendar
+            value.contains("واجباتي") || value.contains("التقويم") || value.contains("مواعيدي") || value.contains("جدولي") || value.contains("حصة") -> R.drawable.ic_fluffy_calendar
             value.contains("ملاحظاتي") || value.contains("ملاحظة") -> R.drawable.ic_fluffy_note
             value.contains("بطاقات") || value.contains("بطاقة") -> R.drawable.ic_fluffy_cards
             value.contains("سلة") || value.contains("حذف") -> R.drawable.ic_fluffy_trash
+            value.contains("ترجمة") -> R.drawable.ic_fluffy_translate
             else -> 0
         }
         val caption = if (value.contains("  ")) value.substringAfter("  ") else value
