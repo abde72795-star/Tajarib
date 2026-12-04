@@ -149,6 +149,11 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
     }
     fun deleteFlashcard(id: Long) { writableDatabase.delete("flashcards", "id=?", arrayOf(id.toString())) }
 
+    fun updateOcrText(documentId: Long, text: String) {
+        val values = ContentValues().apply { put("ocr_text", text); put("created_at", System.currentTimeMillis()) }
+        writableDatabase.update("document_results", values, "document_id=?", arrayOf(documentId.toString()))
+    }
+
     fun ocrText(documentId: Long): String? {
         readableDatabase.query("document_results", arrayOf("ocr_text"), "document_id=?", arrayOf(documentId.toString()), null, null, null).use { c ->
             return if (c.moveToFirst()) c.getString(0) else null

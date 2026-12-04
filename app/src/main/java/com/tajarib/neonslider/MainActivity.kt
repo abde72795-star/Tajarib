@@ -256,6 +256,26 @@ class MainActivity : Activity() {
         setContentView(root)
         startOcr(doc, ocrStatus, scanEffect)
     }
+    private fun editOcrText(doc: StudyDocument, recognized: String) {
+        val editor = EditText(this).apply {
+            setText(recognized)
+            minLines = 8
+            gravity = Gravity.TOP
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        AlertDialog.Builder(this).setTitle("راجعي النص المستخرج")
+            .setView(editor)
+            .setNegativeButton("إغلاق", null)
+            .setPositiveButton("حفظ التعديل") { _, _ ->
+                db.updateOcrText(doc.id, editor.text.toString())
+                toast("تم حفظ تصحيح النص.")
+            }
+            .setNeutralButton("ترجمة") { _, _ ->
+                db.updateOcrText(doc.id, editor.text.toString())
+                chooseTranslation(doc)
+            }.show()
+    }
+
     private fun chooseTranslation(doc: StudyDocument) {
         val text = db.ocrText(doc.id)
         if (text.isNullOrBlank()) {
@@ -309,7 +329,7 @@ class MainActivity : Activity() {
         if (!saved.isNullOrBlank()) {
             scan.stop()
             status.text = "تم استخراج النص · اضغطي لعرضه"
-            status.setOnClickListener { AlertDialog.Builder(this).setTitle("النص المستخرج").setMessage(saved).setPositiveButton("إغلاق", null).show() }
+            status.setOnClickListener { editOcrText(doc, saved) }
             return
         }
         scan.start()
@@ -321,7 +341,7 @@ class MainActivity : Activity() {
                 if (pair != null && pair.first.isNotBlank()) {
                     db.saveOcr(doc.id, pair.first, pair.second)
                     status.text = "اكتمل فحص النص · الثقة ${pair.second}% · اضغطي لعرضه"
-                    status.setOnClickListener { AlertDialog.Builder(this).setTitle("النص المستخرج").setMessage(pair.first).setPositiveButton("إغلاق", null).show() }
+                    status.setOnClickListener { editOcrText(doc, pair.first) }
                     val candidates = parseScheduleCandidates(pair.first)
                     if (candidates.isNotEmpty()) {
                         val preview = candidates.joinToString("\n") { item ->
