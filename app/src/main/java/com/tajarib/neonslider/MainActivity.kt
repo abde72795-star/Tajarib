@@ -248,6 +248,38 @@ class MainActivity : Activity() {
         setContentView(root)
         startOcr(doc, ocrStatus)
     }
+    private fun parseScheduleCandidates(text: String): List<Triple<Int, String, Pair<Int, Int>>> {
+        val variants = listOf(
+            listOf("الأحد", "الاحد"), listOf("الاثنين", "الإثنين"), listOf("الثلاثاء"),
+            listOf("الأربعاء", "الاربعاء"), listOf("الخميس"), listOf("الجمعة"), listOf("السبت")
+        )
+        val timePattern = Regex("[0-9]{1,2}[:.][0-9]{2}")
+        val found = mutableListOf<Triple<Int, String, Pair<Int, Int>>>()
+        text.lines().forEach { original ->
+            val normalized = original.map { ch ->
+                when (ch) {
+                    in '٠'..'٩' -> ('0'.code + (ch.code - '٠'.code)).toChar()
+                    in '۰'..'۹' -> ('0'.code + (ch.code - '۰'.code)).toChar()
+                    else -> ch
+                }
+            }.joinToString("")
+            val dayIndex = variants.indexOfFirst { names -> names.any { normalized.contains(it) } }
+            val times = timePattern.findAll(normalized).mapNotNull { match ->
+                val pieces = match.value.split(':', '.')
+                val hour = pieces[0].toIntOrNull() ?: return@mapNotNull null
+                val minute = pieces[1].toIntOrNull() ?: return@mapNotNull null
+                if (hour in 0..23 && minute in 0..59) hour * 60 + minute else null
+            }.toList()
+            if (dayIndex >= 0 && times.size >= 2 && times[1] > times[0]) {
+                var subject = normalized
+                variants[dayIndex].forEach { subject = subject.replace(it, "") }
+                subject = timePattern.replace(subject, "").replace(Regex("[|،,:;–—-]"), " ").trim()
+                if (subject.length >= 2) found += Triple(dayIndex, subject, times[0] to times[1])
+            }
+        }
+        return found.distinctBy { it.first to (it.second.lowercase() + it.third.toString()) }
+    }
+
     private fun startOcr(doc: StudyDocument, status: TextView) {
         val saved = db.ocrText(doc.id)
         if (!saved.isNullOrBlank()) {
@@ -263,6 +295,21 @@ class MainActivity : Activity() {
                     db.saveOcr(doc.id, pair.first, pair.second)
                     status.text = "اكتمل فحص النص · الثقة ${pair.second}% · اضغطي لعرضه"
                     status.setOnClickListener { AlertDialog.Builder(this).setTitle("النص المستخرج").setMessage(pair.first).setPositiveButton("إغلاق", null).show() }
+                    val candidates = parseScheduleCandidates(pair.first)
+                    if (candidates.isNotEmpty()) {
+                        val preview = candidates.joinToString("\n") { item ->
+                            weekDays[item.first] + " · " + item.second + " · " +
+                                "%02d:%02d".format(item.third.first / 60, item.third.first % 60) + "–" +
+                                "%02d:%02d".format(item.third.second / 60, item.third.second % 60)
+                        }
+                        AlertDialog.Builder(this).setTitle("وجدت حصصًا محتملة في الصورة")
+                            .setMessage(preview + "\n\nهل تريدين إضافتها إلى جدولك؟")
+                            .setNegativeButton("ليس الآن", null)
+                            .setPositiveButton("إضافة") { _, _ ->
+                                candidates.forEach { db.addSchedule(it.first, it.second, it.third.first, it.third.second) }
+                                toast("أُضيفت الحصص إلى جدولك.")
+                            }.show()
+                    }
                 } else {
                     status.text = "تعذّر استخراج نص واضح من هذه الصورة."
                     status.setOnClickListener { startOcr(doc, status) }
@@ -396,7 +443,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private val weekDays = arrayOf("السبت", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة")
+    private val weekDays = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
 
     private fun timetable() {
         val (root, c) = screen("جدولي الدراسي 📚")
