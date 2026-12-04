@@ -9,7 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.Gravity
 import android.graphics.Color
-import java.net.URLEncoder
+import android.net.Uri
 
 class TranslationActivity : Activity() {
     companion object {
@@ -22,7 +22,7 @@ class TranslationActivity : Activity() {
         super.onCreate(savedInstanceState)
         val source = intent.getStringExtra(EXTRA_TEXT).orEmpty()
         val provider = intent.getIntExtra(EXTRA_PROVIDER, 0)
-        val encoded = URLEncoder.encode(source, "UTF-8")
+        val encoded = Uri.encode(source)
         val url = when (provider) {
             1 -> "https://www.deepl.com/translator#auto/ar/" + encoded
             2 -> "https://www.bing.com/translator?from=auto&to=ar&text=" + encoded

@@ -90,6 +90,7 @@ class MainActivity : Activity() {
             value.contains("بطاقات") || value.contains("بطاقة") -> R.drawable.ic_fluffy_cards
             value.contains("سلة") || value.contains("حذف") -> R.drawable.ic_fluffy_trash
             value.contains("ترجمة") -> R.drawable.ic_fluffy_translate
+            value.contains("الرسم") -> R.drawable.ic_fluffy_draw
             else -> 0
         }
         val caption = if (value.contains("  ")) value.substringAfter("  ") else value
@@ -276,7 +277,7 @@ class MainActivity : Activity() {
             listOf("الأحد", "الاحد"), listOf("الاثنين", "الإثنين"), listOf("الثلاثاء"),
             listOf("الأربعاء", "الاربعاء"), listOf("الخميس"), listOf("الجمعة"), listOf("السبت")
         )
-        val timePattern = Regex("[0-9]{1,2}[:.][0-9]{2}")
+        val timePattern = Regex("[0-9]{1,2}[:.٫][0-9]{2}")
         val found = mutableListOf<Triple<Int, String, Pair<Int, Int>>>()
         text.lines().forEach { original ->
             val normalized = original.map { ch ->
