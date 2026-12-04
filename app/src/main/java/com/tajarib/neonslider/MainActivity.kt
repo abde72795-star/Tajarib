@@ -237,7 +237,11 @@ class MainActivity : Activity() {
                 setImageBitmap(BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }))
             }
         }
-        col.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
+        val imageFrame = FrameLayout(this)
+        imageFrame.addView(image, FrameLayout.LayoutParams(-1, -1))
+        val scanEffect = ScanEffectView(this)
+        imageFrame.addView(scanEffect, FrameLayout.LayoutParams(-1, -1))
+        col.addView(imageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         val ocrStatus = label("يجري فحص النصوص تلقائيًا…", 12f, muted).apply {
             gravity = Gravity.CENTER
             setPadding(dp(6), dp(8), dp(6), dp(4))
@@ -248,7 +252,7 @@ class MainActivity : Activity() {
         col.addView(spaced(button("🗑️  نقل إلى سلة المحذوفات") { db.trash(doc.id); library() }, 10))
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
-        startOcr(doc, ocrStatus)
+        startOcr(doc, ocrStatus, scanEffect)
     }
     private fun chooseTranslation(doc: StudyDocument) {
         val text = db.ocrText(doc.id)
@@ -298,16 +302,19 @@ class MainActivity : Activity() {
         return found.distinctBy { it.first to (it.second.lowercase() + it.third.toString()) }
     }
 
-    private fun startOcr(doc: StudyDocument, status: TextView) {
+    private fun startOcr(doc: StudyDocument, status: TextView, scan: ScanEffectView) {
         val saved = db.ocrText(doc.id)
         if (!saved.isNullOrBlank()) {
+            scan.stop()
             status.text = "تم استخراج النص · اضغطي لعرضه"
             status.setOnClickListener { AlertDialog.Builder(this).setTitle("النص المستخرج").setMessage(saved).setPositiveButton("إغلاق", null).show() }
             return
         }
+        scan.start()
         Thread {
             val result = runCatching { LocalOcr.recognize(this, File(doc.path)) }
             runOnUiThread {
+                scan.stop()
                 val pair = result.getOrNull()
                 if (pair != null && pair.first.isNotBlank()) {
                     db.saveOcr(doc.id, pair.first, pair.second)
@@ -330,7 +337,7 @@ class MainActivity : Activity() {
                     }
                 } else {
                     status.text = "تعذّر استخراج نص واضح من هذه الصورة."
-                    status.setOnClickListener { startOcr(doc, status) }
+                    status.setOnClickListener { startOcr(doc, status, scan) }
                 }
             }
         }.start()
