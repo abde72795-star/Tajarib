@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -51,6 +54,12 @@ class MainActivity : Activity() {
     private val muted = Color.rgb(145, 119, 143)
     private lateinit var db: StudyDatabase
     private var cameraFile: File? = null
+    private var pdfDescriptor: ParcelFileDescriptor? = null
+    private var pdfRenderer: PdfRenderer? = null
+    private var pdfPageImage: ImageView? = null
+    private var pdfPageCounter: TextView? = null
+    private var pdfPageBitmap: Bitmap? = null
+    private var pdfPageIndex = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,7 +78,7 @@ class MainActivity : Activity() {
         home()
     }
 
-    override fun onDestroy() { if (::db.isInitialized) db.close(); super.onDestroy() }
+    override fun onDestroy() { closePdf(); if (::db.isInitialized) db.close(); super.onDestroy() }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun shape(color: Int, radius: Int = 22) = android.graphics.drawable.GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat()
@@ -137,6 +146,7 @@ class MainActivity : Activity() {
         c.addView(spaced(welcome, 14))
         c.addView(spaced(button("📸  تصوير ورقة") { camera() }, 18))
         c.addView(spaced(button("🖼️  اختيار صورة من الهاتف") { gallery() }, 9))
+        c.addView(spaced(button("📄  اختيار ملف PDF") { pickPdf() }, 9))
         c.addView(spaced(label("مساحتي الدراسية", 20f, ink, true), 22))
         c.addView(spaced(button("📚  مكتبتي · الصور المحفوظة") { library() }, 8))
         c.addView(spaced(button("📝  واجباتي ومواعيدي") { tasks() }, 9))
@@ -167,6 +177,10 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "image/*" }
         startActivityForResult(intent, 52)
     }
+    private fun pickPdf() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "application/pdf" }
+        startActivityForResult(intent, 53)
+    }
 
     @Deprecated("Legacy activity result API retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -186,6 +200,14 @@ class MainActivity : Activity() {
                         }
                         register(dest, "image/jpeg")
                     }
+                }
+                53 -> {
+                    val uri = data?.data ?: return
+                    val dest = File(filesDir, "library").apply { mkdirs() }
+                        .resolve("document_" + System.currentTimeMillis() + ".pdf")
+                    val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException("Cannot read PDF")
+                    input.use { stream -> FileOutputStream(dest).use { stream.copyTo(it) } }
+                    register(dest, "application/pdf")
                 }
                 52 -> {
                     val uri = data?.data ?: return
@@ -212,6 +234,7 @@ class MainActivity : Activity() {
     }
 
     private fun library() {
+        closePdf()
         val (root, c) = screen("مكتبتي 📚")
         c.addView(button("‹  الرئيسية") { home() })
         val docs = db.documents()
@@ -229,10 +252,12 @@ class MainActivity : Activity() {
         col.addView(button("‹  رجوع إلى المكتبة") { library() })
         col.addView(label(doc.title, 17f, ink, true).apply { setPadding(dp(4), dp(10), 0, dp(8)) })
         col.addView(label("هذه الصورة الأصلية محفوظة دون تعديل.", 12f, muted).apply { setPadding(dp(4), 0, 0, dp(8)) })
+        val isPdf = doc.mimeType == "application/pdf"
+        if (isPdf) openPdf(File(doc.path))
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER; background = shape(Color.WHITE, 18); clipToOutline = true
             val file = File(doc.path)
-            if (file.exists()) {
+            if (!isPdf && file.exists()) {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, bounds)
                 val sample = sampleSize(bounds.outWidth, bounds.outHeight, 1800)
@@ -250,10 +275,21 @@ class MainActivity : Activity() {
             isClickable = true
         }
         col.addView(ocrStatus)
+        if (isPdf) {
+            pdfPageImage = image
+            val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            val counter = label("", 12f, muted).apply { gravity = Gravity.CENTER }
+            pdfPageCounter = counter
+            nav.addView(button("السابق") { showPdfPage(pdfPageIndex - 1) }, LinearLayout.LayoutParams(0, -2, 1f))
+            nav.addView(counter, LinearLayout.LayoutParams(0, -2, 1f))
+            nav.addView(button("التالي") { showPdfPage(pdfPageIndex + 1) }, LinearLayout.LayoutParams(0, -2, 1f))
+            col.addView(nav)
+        }
         col.addView(spaced(button("🌐  ترجمة النص") { chooseTranslation(doc) }, 7))
         col.addView(spaced(button("🗑️  نقل إلى سلة المحذوفات") { db.trash(doc.id); library() }, 10))
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        if (isPdf) showPdfPage(0)
         startOcr(doc, ocrStatus, scanEffect)
     }
     private fun editOcrText(doc: StudyDocument, recognized: String) {
@@ -324,6 +360,45 @@ class MainActivity : Activity() {
         return found.distinctBy { it.first to (it.second.lowercase() + it.third.toString()) }
     }
 
+    private fun openPdf(file: File) {
+        closePdf()
+        try {
+            val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            pdfDescriptor = descriptor
+            pdfRenderer = PdfRenderer(descriptor)
+            pdfPageIndex = 0
+        } catch (_: Exception) {
+            closePdf()
+            toast("تعذّر فتح ملف PDF.")
+        }
+    }
+
+    private fun showPdfPage(index: Int) {
+        val renderer = pdfRenderer ?: return
+        if (index !in 0 until renderer.pageCount) return
+        val page = renderer.openPage(index)
+        val scale = minOf(1800f / page.width, 1800f / page.height)
+        val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        try { page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+        finally { page.close() }
+        pdfPageBitmap?.recycle()
+        pdfPageBitmap = bitmap
+        pdfPageIndex = index
+        pdfPageImage?.setImageBitmap(bitmap)
+        pdfPageCounter?.text = "صفحة " + (index + 1) + " من " + renderer.pageCount
+    }
+
+    private fun closePdf() {
+        pdfPageBitmap?.recycle()
+        pdfPageBitmap = null
+        pdfPageImage = null
+        pdfPageCounter = null
+        runCatching { pdfRenderer?.close() }
+        runCatching { pdfDescriptor?.close() }
+        pdfRenderer = null
+        pdfDescriptor = null
+    }
+
     private fun startOcr(doc: StudyDocument, status: TextView, scan: ScanEffectView) {
         val saved = db.ocrText(doc.id)
         if (!saved.isNullOrBlank()) {
@@ -334,7 +409,10 @@ class MainActivity : Activity() {
         }
         scan.start()
         Thread {
-            val result = runCatching { LocalOcr.recognize(this, File(doc.path)) }
+            val result = runCatching {
+                if (doc.mimeType == "application/pdf") LocalOcr.recognizePdf(this, File(doc.path))
+                else LocalOcr.recognize(this, File(doc.path))
+            }
             runOnUiThread {
                 scan.stop()
                 val pair = result.getOrNull()
