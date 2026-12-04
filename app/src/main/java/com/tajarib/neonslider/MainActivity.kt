@@ -49,7 +49,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         db = StudyDatabase(this)
-        val cleanup = PeriodicWorkRequestBuilder<TrashCleanupWorker>(12, TimeUnit.HOURS).build()
+        val cleanup = PeriodicWorkRequestBuilder<TrashCleanupWorker>(1, TimeUnit.HOURS).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             TrashCleanupWorker.UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, cleanup
         )
