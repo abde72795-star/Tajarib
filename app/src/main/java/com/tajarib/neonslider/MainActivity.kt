@@ -1,265 +1,263 @@
 package com.tajarib.neonslider
 
 import android.app.Activity
-import android.os.Bundle
-import android.graphics.Canvas
+import android.content.Intent
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
-import android.view.MotionEvent
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.provider.MediaStore
+import android.view.Gravity
 import android.view.View
-import kotlin.math.max
-import kotlin.math.min
+import android.view.ViewGroup
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.ScaleAnimation
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
 
 class MainActivity : Activity() {
+    private val pink = Color.rgb(255, 226, 239)
+    private val ink = Color.rgb(91, 67, 91)
+    private val teal = Color.rgb(111, 207, 201)
+    private var photoUri: Uri? = null
+    private var documentUri: Uri? = null
+    private var providerMenu: LinearLayout? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(3, 25, 37)
-        window.navigationBarColor = Color.rgb(3, 25, 37)
-        window.decorView.systemUiVisibility = 0
-        setContentView(NeonSliderView(this))
-    }
-}
-
-private class NeonSliderView(context: android.content.Context) : View(context) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private var knob = 704f
-    private var dragging = false
-    private val left = 184f
-    private val right = 1224f
-    private val top = 0f
-    private val designW = 1408f
-    private val designH = 1536f
-    private var scale = 1f
-    private var offsetX = 0f
-    private var offsetY = 0f
-
-    init {
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-        isFocusable = true
-        contentDescription = "مقبض تفاعلي مضيء، اسحبه يميناً أو يساراً"
+        window.statusBarColor = Color.rgb(255, 239, 246)
+        window.navigationBarColor = Color.rgb(255, 239, 246)
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        showHome()
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        canvas.drawColor(Color.rgb(3, 23, 35))
-        scale = min(width / designW, height / designH)
-        offsetX = (width - designW * scale) / 2f
-        offsetY = (height - designH * scale) / 2f
-        canvas.save()
-        canvas.translate(offsetX, offsetY)
-        canvas.scale(scale, scale)
-        drawBackground(canvas)
-        drawPanel(canvas)
-        drawSlider(canvas)
-        drawLabels(canvas)
-        drawStage(canvas)
-        canvas.restore()
-    }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun glow(color: Int, radius: Float, stroke: Float = 5f) {
-        p.color = color
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = stroke
-        p.setShadowLayer(radius, 0f, 0f, color)
-    }
-
-    private fun noGlow() { p.clearShadowLayer() }
-
-    private fun drawBackground(c: Canvas) {
-        p.style = Paint.Style.FILL
-        p.color = Color.rgb(3, 27, 40)
-        c.drawRect(0f, 0f, designW, designH, p)
-        // Subtle cyan atmospheric lights and particles.
-        for (i in 0 until 46) {
-            val x = ((i * 193 + 71) % 1360 + 24).toFloat()
-            val y = ((i * 307 + 119) % 1490 + 20).toFloat()
-            val r = if (i % 7 == 0) 8f else if (i % 3 == 0) 4.5f else 2.8f
-            p.color = if (i % 4 == 0) Color.rgb(45, 196, 218) else Color.rgb(105, 225, 235)
-            p.alpha = if (i % 3 == 0) 125 else 75
-            p.setShadowLayer(18f, 0f, 0f, Color.CYAN)
-            c.drawCircle(x, y, r, p)
+    private fun rounded(color: Int, radius: Int = 24, stroke: Int? = null) =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            if (stroke != null) setStroke(dp(1), stroke)
         }
-        noGlow()
-        p.alpha = 255
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 2f
-        p.color = Color.argb(55, 85, 220, 235)
-        for (i in 0..5) {
-            val path = Path().apply {
-                moveTo(0f, 700f + i * 18f)
-                cubicTo(160f, 760f + i * 18f, 250f, 900f + i * 18f, 420f, 900f + i * 18f)
-                moveTo(1408f, 640f + i * 18f)
-                cubicTo(1240f, 700f + i * 18f, 1170f, 860f + i * 18f, 990f, 880f + i * 18f)
+
+    private fun label(text: String, size: Float, color: Int = ink, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            this.text = text
+            textSize = size
+            setTextColor(color)
+            typeface = Typeface.create("sans-serif-rounded", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+    private fun card(title: String, subtitle: String, emoji: String, action: () -> Unit): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.WHITE, 25, Color.rgb(249, 211, 229))
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+        box.addView(label(emoji, 28f))
+        box.addView(label(title, 16f, ink, true).apply { setPadding(0, dp(7), 0, 0) })
+        box.addView(label(subtitle, 12f, Color.rgb(151, 126, 148)).apply { setPadding(0, dp(3), 0, 0) })
+        return box
+    }
+
+    private fun showHome() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(pink)
+        }
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(28))
+        }
+        content.addView(label("صباح الورد 🌷", 27f, ink, true))
+        content.addView(label("أنا هنا لأرتّب يومك وأساعدك ✨", 15f, Color.rgb(143, 111, 139)).apply {
+            setPadding(0, dp(5), 0, dp(18))
+        })
+
+        val welcome = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.rgb(255, 248, 251), 28, Color.rgb(244, 190, 218))
+            setPadding(dp(18), dp(17), dp(18), dp(17))
+        }
+        welcome.addView(label("🧸  رفيقتك الدراسية", 19f, ink, true))
+        welcome.addView(label("صوّري ورقة أو أخبريني بما تريدين، وسأساعدك في تنظيمها.", 14f, Color.rgb(128, 104, 128)).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
+        content.addView(welcome)
+
+        content.addView(label("ماذا ننجز اليوم؟", 19f, ink, true).apply { setPadding(0, dp(23), 0, dp(12)) })
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(card("تصوير ورقة", "كتاب أو كراس", "📸") { openCamera() }, LinearLayout.LayoutParams(0, dp(138), 1f))
+        row1.addView(View(this), LinearLayout.LayoutParams(dp(10), 1))
+        row1.addView(card("اختيار صورة", "من ألبومك", "🖼️") { openGallery() }, LinearLayout.LayoutParams(0, dp(138), 1f))
+        content.addView(row1)
+
+        content.addView(label("مساحتي الدراسية", 19f, ink, true).apply { setPadding(0, dp(23), 0, dp(12)) })
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(card("جدولي", "حصصي وأيامي", "🗓️") { toast("قسم الجدول الدراسي ضمن مراحل التطوير القادمة 🌸") }, LinearLayout.LayoutParams(0, dp(138), 1f))
+        row2.addView(View(this), LinearLayout.LayoutParams(dp(10), 1))
+        row2.addView(card("واجباتي", "مهامي ومواعيدي", "📝") { toast("قسم الواجبات والتذكيرات ضمن مراحل التطوير القادمة 💗") }, LinearLayout.LayoutParams(0, dp(138), 1f))
+        content.addView(row2)
+
+        val row3 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        row3.addView(card("دفتر ملاحظاتي", "دروسي وملخصاتي", "📚") { toast("مكتبة الدروس قيد الإضافة 🌷") }, LinearLayout.LayoutParams(0, dp(138), 1f))
+        row3.addView(View(this), LinearLayout.LayoutParams(dp(10), 1))
+        row3.addView(card("تذكيراتي", "لا أنسى شيئًا", "🔔") { toast("التذكيرات الذكية قيد الإضافة ✨") }, LinearLayout.LayoutParams(0, dp(138), 1f))
+        content.addView(row3)
+
+        content.addView(label("كل شيء يبدأ بخطوة صغيرة، وأنا معكِ 💕", 13f, Color.rgb(153, 117, 148)).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(24), 0, 0)
+        })
+        scroll.addView(content)
+        root.addView(scroll)
+        setContentView(root)
+    }
+
+    private fun openCamera() {
+        try {
+            val dir = File(cacheDir, "captures").apply { mkdirs() }
+            val file = File(dir, "study_${System.currentTimeMillis()}.jpg")
+            photoUri = FileProvider.getUriForFile(this, "$packageName.provider", file)
+            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             }
-            c.drawPath(path, p)
+            startActivityForResult(intent, REQ_CAMERA)
+        } catch (e: Exception) {
+            toast("تعذّر فتح الكاميرا، جرّبي اختيار صورة من الألبوم 🌸")
         }
     }
 
-    private fun drawPanel(c: Canvas) {
-        val r = RectF(122f, 404f, 1286f, 1185f)
-        p.style = Paint.Style.FILL
-        p.color = Color.argb(218, 3, 35, 51)
-        p.setShadowLayer(34f, 0f, 0f, Color.rgb(0, 205, 239))
-        c.drawRoundRect(r, 58f, 58f, p)
-        noGlow()
-        glow(Color.rgb(31, 218, 245), 28f, 5f)
-        c.drawRoundRect(r, 58f, 58f, p)
-        noGlow()
-        drawTranslationIcon(c, 185f, 475f, 1f)
-        p.style = Paint.Style.FILL
-        p.color = Color.rgb(240, 251, 252)
-        p.textSize = 59f
-        p.textAlign = Paint.Align.RIGHT
-        p.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-        c.drawText("قوة السماح بالترجمة", 1225f, 548f, p)
-        p.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-        p.color = Color.rgb(100, 202, 215)
-        p.textSize = 43f
-        c.drawText("لغة مختارة", 1225f, 715f, p)
-        p.textAlign = Paint.Align.LEFT
-        c.drawText("موسّع", 184f, 715f, p)
-    }
-
-    private fun drawSlider(c: Canvas) {
-        val cy = 796f
-        p.style = Paint.Style.FILL
-        p.color = Color.argb(110, 0, 19, 31)
-        c.drawRoundRect(RectF(left, cy - 58f, right, cy + 58f), 58f, 58f, p)
-        glow(Color.rgb(65, 173, 191), 8f, 7f)
-        c.drawRoundRect(RectF(left, cy - 58f, right, cy + 58f), 58f, 58f, p)
-        noGlow()
-        p.color = Color.rgb(44, 196, 215)
-        p.strokeWidth = 5f
-        c.drawLine(542f, cy - 55f, 542f, cy + 55f, p)
-        c.drawLine(896f, cy - 55f, 896f, cy + 55f, p)
-        // Chevron markers.
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 7f
-        p.color = Color.rgb(79, 224, 235)
-        for (j in 0..1) {
-            val x = 565f + j * 30f
-            c.drawLine(x + 12f, cy - 29f, x - 8f, cy, p)
-            c.drawLine(x - 8f, cy, x + 12f, cy + 29f, p)
-            val xr = 871f - j * 30f
-            c.drawLine(xr - 12f, cy - 29f, xr + 8f, cy, p)
-            c.drawLine(xr + 8f, cy, xr - 12f, cy + 29f, p)
+    private fun openGallery() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
         }
-        // Movable luminous thumb.
-        p.style = Paint.Style.FILL
-        p.color = Color.rgb(0, 191, 215)
-        p.setShadowLayer(38f, 0f, 0f, Color.rgb(0, 239, 255))
-        c.drawRoundRect(RectF(knob - 108f, cy - 69f, knob + 108f, cy + 69f), 68f, 68f, p)
-        p.color = Color.rgb(0, 215, 232)
-        p.setShadowLayer(19f, 0f, 0f, Color.CYAN)
-        c.drawRoundRect(RectF(knob - 103f, cy - 64f, knob + 103f, cy + 64f), 64f, 64f, p)
-        noGlow()
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 4f
-        p.color = Color.argb(180, 128, 255, 255)
-        c.drawRoundRect(RectF(knob - 101f, cy - 62f, knob + 101f, cy + 62f), 62f, 62f, p)
-        drawTranslationIcon(c, knob - 40f, cy - 27f, .72f)
-        p.style = Paint.Style.FILL
+        startActivityForResult(intent, REQ_GALLERY)
     }
 
-    private fun drawLabels(c: Canvas) {
-        p.style = Paint.Style.FILL
-        p.color = Color.rgb(185, 201, 211)
-        p.textSize = 47f
-        p.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-        p.textAlign = Paint.Align.RIGHT
-        c.drawText("لغة مختارة فقط", 1210f, 968f, p)
-        p.textAlign = Paint.Align.LEFT
-        c.drawText("موسّع", 342f, 968f, p)
-        p.textSize = 54f
-        p.color = Color.rgb(220, 229, 234)
-        c.drawText("3", 180f, 976f, p)
-        p.textAlign = Paint.Align.RIGHT
-        c.drawText("1", 1280f, 976f, p)
-        p.textAlign = Paint.Align.CENTER
-        c.drawText("2", 720f, 1032f, p)
-        p.color = Color.rgb(90, 202, 218)
-        p.textSize = 43f
-        c.drawRoundRect(RectF(624f, 1045f, 815f, 1120f), 38f, 38f, p)
-        p.color = Color.rgb(110, 220, 230)
-        c.drawText("معتدل", 720f, 1097f, p)
-        p.color = Color.rgb(5, 43, 58)
-        c.drawRoundRect(RectF(895f, 1045f, 1230f, 1120f), 38f, 38f, p)
-        p.color = Color.rgb(111, 204, 218)
-        c.drawText("لغة مختارة فقط", 1062f, 1097f, p)
+    @Deprecated("Legacy activity result API used for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = when (requestCode) {
+            REQ_CAMERA -> photoUri
+            REQ_GALLERY -> data?.data
+            else -> null
+        }
+        if (uri != null) showDocument(uri)
     }
 
-    private fun drawStage(c: Canvas) {
-        val r = RectF(336f, 1290f, 1105f, 1427f)
-        p.style = Paint.Style.FILL
-        p.color = Color.argb(60, 0, 70, 83)
-        p.setShadowLayer(35f, 0f, 0f, Color.CYAN)
-        c.drawRoundRect(r, 75f, 75f, p)
-        noGlow()
-        glow(Color.rgb(28, 229, 237), 25f, 5f)
-        c.drawRoundRect(r, 75f, 75f, p)
-        noGlow()
-        p.style = Paint.Style.FILL
-        p.textAlign = Paint.Align.CENTER
-        p.textSize = 43f
-        p.color = Color.rgb(204, 242, 244)
-        c.drawText("المرحلة 2: اللغة المختارة + لغة ثانية", 720f, 1372f, p)
+    private fun showDocument(uri: Uri) {
+        documentUri = uri
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(255, 239, 246)) }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(90))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val back = label("‹", 34f, ink, true).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener { showHome() }
+        }
+        top.addView(back, LinearLayout.LayoutParams(dp(48), dp(48)))
+        top.addView(label("صورتك الجميلة 🌸", 19f, ink, true))
+        column.addView(top)
+        column.addView(label("احتفظنا بالأصل كما هو. يمكنكِ متابعة المعالجة لاحقًا.", 13f, Color.rgb(145, 118, 140)).apply {
+            setPadding(dp(4), 0, 0, dp(12))
+        })
+        val image = ImageView(this).apply {
+            setImageURI(uri)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = rounded(Color.WHITE, 22, Color.rgb(246, 205, 226))
+            clipToOutline = true
+            adjustViewBounds = true
+        }
+        column.addView(image, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(column, FrameLayout.LayoutParams(-1, -1))
+
+        val translate = TextView(this).apply {
+            text = "🌷  ترجمة"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = rounded(Color.rgb(225, 133, 180), 28)
+            elevation = dp(8).toFloat()
+            setPadding(dp(18), dp(13), dp(18), dp(13))
+            setOnClickListener { toggleProviderMenu(root, this) }
+        }
+        root.addView(translate, FrameLayout.LayoutParams(-2, dp(52), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(18), dp(20))
+        })
+        setContentView(root)
     }
 
-    private fun drawTranslationIcon(c: Canvas, x: Float, y: Float, s: Float) {
-        c.save()
-        c.translate(x, y)
-        c.scale(s, s)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 5f
-        p.color = Color.rgb(92, 228, 238)
-        c.drawRoundRect(RectF(0f, 0f, 62f, 58f), 10f, 10f, p)
-        c.drawLine(13f, 17f, 48f, 17f, p)
-        c.drawLine(13f, 30f, 42f, 30f, p)
-        c.drawLine(13f, 43f, 34f, 43f, p)
-        c.drawRoundRect(RectF(48f, 53f, 106f, 105f), 10f, 10f, p)
-        p.style = Paint.Style.FILL
-        p.textSize = 35f
-        p.textAlign = Paint.Align.CENTER
-        p.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        c.drawText("文", 77f, 91f, p)
-        p.style = Paint.Style.STROKE
-        val path = Path().apply { moveTo(76f, 20f); cubicTo(101f, 17f, 104f, 33f, 105f, 42f); lineTo(96f, 35f); moveTo(105f, 42f); lineTo(112f, 32f) }
-        c.drawPath(path, p)
-        c.restore()
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val x = (event.x - offsetX) / scale
-        val y = (event.y - offsetY) / scale
-        val inSlider = y in 700f..890f && x in (left - 30f)..(right + 30f)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (inSlider) {
-                    dragging = true
-                    knob = x.coerceIn(542f, 896f)
-                    invalidate()
-                    parent?.requestDisallowInterceptTouchEvent(true)
-                    return true
+    private fun toggleProviderMenu(root: FrameLayout, anchor: View) {
+        providerMenu?.let {
+            root.removeView(it)
+            providerMenu = null
+            return
+        }
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = rounded(Color.rgb(255, 250, 253), 25, Color.rgb(242, 190, 218))
+            elevation = dp(10).toFloat()
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+        }
+        listOf("🌐 Google", "💠 DeepL", "🪟 Microsoft").forEach { provider ->
+            val item = TextView(this).apply {
+                text = provider
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(ink)
+                gravity = Gravity.CENTER
+                background = rounded(Color.rgb(255, 232, 243), 18)
+                setPadding(dp(10), dp(12), dp(10), dp(12))
+                setOnClickListener {
+                    providerMenu?.let { root.removeView(it) }
+                    providerMenu = null
+                    toast("تم اختيار $provider. ربط خدمة الترجمة ومعالجة OCR يأتي في المرحلة التالية.")
                 }
             }
-            MotionEvent.ACTION_MOVE -> if (dragging) {
-                knob = x.coerceIn(542f, 896f)
-                invalidate()
-                return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
-                dragging = false
-                performClick()
-                return true
-            }
+            menu.addView(item, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            })
         }
-        return true
+        val lp = FrameLayout.LayoutParams(dp(300), dp(60), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(14), dp(82))
+        }
+        root.addView(menu, lp)
+        providerMenu = menu
+        menu.startAnimation(ScaleAnimation(0.72f, 1f, 0.72f, 1f, dp(280).toFloat(), dp(60).toFloat()).apply {
+            duration = 220
+            interpolator = AccelerateDecelerateInterpolator()
+        })
     }
 
-    override fun performClick(): Boolean {
-        super.performClick()
-        return true
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    companion object {
+        private const val REQ_CAMERA = 41
+        private const val REQ_GALLERY = 42
     }
 }
