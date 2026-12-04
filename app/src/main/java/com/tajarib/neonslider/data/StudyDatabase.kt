@@ -1,0 +1,80 @@
+package com.tajarib.neonslider.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+
+data class StudyDocument(val id: Long, val title: String, val path: String, val mimeType: String, val createdAt: Long)
+data class StudyTask(val id: Long, val title: String, val subject: String, val dueAt: Long, val isDone: Boolean)
+
+class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "study_assistant.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, path TEXT NOT NULL UNIQUE, mime_type TEXT NOT NULL, created_at INTEGER NOT NULL, deleted_at INTEGER)")
+        db.execSQL("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', due_at INTEGER NOT NULL, is_done INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE INDEX idx_documents_deleted ON documents(deleted_at)")
+        db.execSQL("CREATE INDEX idx_tasks_due ON tasks(due_at)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    fun addDocument(title: String, path: String, mime: String, created: Long): Long {
+        val values = ContentValues().apply {
+            put("title", title); put("path", path); put("mime_type", mime); put("created_at", created)
+        }
+        return writableDatabase.insertOrThrow("documents", null, values)
+    }
+
+    fun documents(trash: Boolean = false): List<StudyDocument> {
+        val result = mutableListOf<StudyDocument>()
+        val condition = if (trash) "deleted_at IS NOT NULL" else "deleted_at IS NULL"
+        readableDatabase.query("documents", null, condition, null, null, null, "created_at DESC").use { c ->
+            while (c.moveToNext()) result += StudyDocument(
+                c.getLong(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("title")),
+                c.getString(c.getColumnIndexOrThrow("path")),
+                c.getString(c.getColumnIndexOrThrow("mime_type")),
+                c.getLong(c.getColumnIndexOrThrow("created_at"))
+            )
+        }
+        return result
+    }
+
+    fun trash(id: Long) {
+        writableDatabase.update("documents", ContentValues().apply { put("deleted_at", System.currentTimeMillis()) },
+            "id=? AND deleted_at IS NULL", arrayOf(id.toString()))
+    }
+    fun restore(id: Long) {
+        writableDatabase.update("documents", ContentValues().apply { putNull("deleted_at") }, "id=?", arrayOf(id.toString()))
+    }
+    fun expired(cutoff: Long): List<Pair<Long, String>> {
+        val result = mutableListOf<Pair<Long, String>>()
+        readableDatabase.query("documents", arrayOf("id", "path"), "deleted_at IS NOT NULL AND deleted_at<=?",
+            arrayOf(cutoff.toString()), null, null, null).use { c ->
+            while (c.moveToNext()) result += c.getLong(0) to c.getString(1)
+        }
+        return result
+    }
+    fun purge(id: Long) { writableDatabase.delete("documents", "id=? AND deleted_at IS NOT NULL", arrayOf(id.toString())) }
+
+    fun addTask(title: String, subject: String, due: Long): Long {
+        val v = ContentValues().apply { put("title", title); put("subject", subject); put("due_at", due); put("is_done", 0) }
+        return writableDatabase.insertOrThrow("tasks", null, v)
+    }
+    fun tasks(): List<StudyTask> {
+        val result = mutableListOf<StudyTask>()
+        readableDatabase.query("tasks", null, null, null, null, null, "is_done ASC, due_at ASC").use { c ->
+            while (c.moveToNext()) result += StudyTask(
+                c.getLong(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("title")),
+                c.getString(c.getColumnIndexOrThrow("subject")),
+                c.getLong(c.getColumnIndexOrThrow("due_at")),
+                c.getInt(c.getColumnIndexOrThrow("is_done")) == 1
+            )
+        }
+        return result
+    }
+    fun setDone(id: Long, done: Boolean) {
+        writableDatabase.update("tasks", ContentValues().apply { put("is_done", if (done) 1 else 0) }, "id=?", arrayOf(id.toString()))
+    }
+    fun deleteTask(id: Long) { writableDatabase.delete("tasks", "id=?", arrayOf(id.toString())) }
+}
