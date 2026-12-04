@@ -33,6 +33,7 @@ import com.tajarib.neonslider.data.StudyDocument
 import com.tajarib.neonslider.worker.TrashCleanupWorker
 import com.tajarib.neonslider.worker.TaskReminderWorker
 import com.tajarib.neonslider.data.StudyNote
+import com.tajarib.neonslider.data.StudyFlashcard
 import com.tajarib.neonslider.ocr.LocalOcr
 import java.io.File
 import java.io.FileOutputStream
@@ -109,6 +110,8 @@ class MainActivity : Activity() {
         c.addView(spaced(button("📚  مكتبتي · الصور المحفوظة") { library() }, 8))
         c.addView(spaced(button("📝  واجباتي ومواعيدي") { tasks() }, 9))
         c.addView(spaced(button("📒  ملاحظاتي") { notes() }, 9))
+        c.addView(spaced(button("🗂️  بطاقات المراجعة") { flashcards() }, 9))
+        c.addView(spaced(button("📅  التقويم والاختبارات") { calendar() }, 9))
         c.addView(spaced(button("🗑️  سلة المحذوفات") { trash() }, 9))
         c.addView(spaced(label("يمكنكِ استعادة ما تحذفينه خلال يومين. 💗", 12f, muted).apply { gravity = Gravity.CENTER }, 20))
         setContentView(root)
@@ -360,6 +363,48 @@ class MainActivity : Activity() {
                     db.saveNote(note?.id, heading.ifBlank { "ملاحظة بدون عنوان" }, content)
                     notes()
                 } else toast("اكتبي شيئًا قبل الحفظ.")
+            }.show()
+    }
+
+    private fun calendar() {
+        val (root, c) = screen("التقويم والاختبارات 📅")
+        c.addView(button("‹  الرئيسية") { home() })
+        val tasks = db.tasks()
+        if (tasks.isEmpty()) c.addView(spaced(label("لا توجد مواعيد مسجلة بعد.", 14f, muted), 18))
+        tasks.groupBy { DateFormat.getDateInstance(DateFormat.FULL).format(it.dueAt) }.forEach { (day, items) ->
+            c.addView(spaced(label(day, 16f, ink, true), 16))
+            items.forEach { task -> c.addView(spaced(label((if (task.isDone) "✓  " else "○  ") + task.title, 14f, muted), 3)) }
+        }
+        setContentView(root)
+    }
+
+    private fun flashcards() {
+        val (root, c) = screen("بطاقات المراجعة 🗂️")
+        c.addView(button("‹  الرئيسية") { home() })
+        c.addView(spaced(button("＋  بطاقة جديدة") { editFlashcard(null) }, 10))
+        val cards = db.flashcards()
+        if (cards.isEmpty()) c.addView(spaced(label("أنشئي بطاقات سؤال وجواب للمراجعة السريعة.", 14f, muted), 18))
+        cards.forEach { card ->
+            c.addView(spaced(button("💗  ${card.front}") {
+                AlertDialog.Builder(this).setTitle(card.front).setMessage(card.back).setPositiveButton("إغلاق", null)
+                    .setNeutralButton("تعديل") { _, _ -> editFlashcard(card) }.show()
+            }, 9))
+            c.addView(spaced(button("حذف البطاقة") { db.deleteFlashcard(card.id); flashcards() }, 3))
+        }
+        setContentView(root)
+    }
+
+    private fun editFlashcard(card: StudyFlashcard?) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), 0) }
+        val front = EditText(this).apply { hint = "السؤال أو المصطلح"; setText(card?.front ?: "") }
+        val back = EditText(this).apply { hint = "الإجابة أو التعريف"; minLines = 3; setText(card?.back ?: "") }
+        box.addView(front); box.addView(back)
+        AlertDialog.Builder(this).setTitle(if (card == null) "بطاقة جديدة" else "تعديل البطاقة").setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("حفظ") { _, _ ->
+                val q = front.text.toString().trim()
+                val a = back.text.toString().trim()
+                if (q.isNotEmpty() && a.isNotEmpty()) { db.saveFlashcard(card?.id, q, a); flashcards() }
+                else toast("اكتبي السؤال والإجابة.")
             }.show()
     }
 
