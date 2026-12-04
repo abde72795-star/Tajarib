@@ -76,10 +76,35 @@ class MainActivity : Activity() {
         typeface = Typeface.create("sans-serif-rounded", if (bold) Typeface.BOLD else Typeface.NORMAL)
         gravity = Gravity.CENTER_VERTICAL
     }
-    private fun button(value: String, action: () -> Unit) = label(value, 14f, ink, true).apply {
-        gravity = Gravity.CENTER; background = shape(Color.WHITE, 18)
-        setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true; isFocusable = true
-        setOnClickListener { action() }
+    private fun button(value: String, action: () -> Unit): View {
+        val icon = when {
+            value.contains("تصوير") -> R.drawable.ic_fluffy_camera
+            value.contains("صورة") -> R.drawable.ic_fluffy_gallery
+            value.contains("مكتبتي") || value.contains("مكتبة") -> R.drawable.ic_fluffy_book
+            value.contains("واجباتي") || value.contains("التقويم") || value.contains("مواعيدي") -> R.drawable.ic_fluffy_calendar
+            value.contains("ملاحظاتي") || value.contains("ملاحظة") -> R.drawable.ic_fluffy_note
+            value.contains("بطاقات") || value.contains("بطاقة") -> R.drawable.ic_fluffy_cards
+            value.contains("سلة") || value.contains("حذف") -> R.drawable.ic_fluffy_trash
+            else -> 0
+        }
+        val caption = if (value.contains("  ")) value.substringAfter("  ") else value
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = shape(Color.WHITE, 20)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            if (icon != 0) {
+                addView(ImageView(this@MainActivity).apply {
+                    setImageResource(icon)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(9) })
+            }
+            addView(label(caption, 14f, ink, true))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
     }
     private fun spaced(view: View, top: Int): View {
         view.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(top), 0, 0) }
