@@ -243,11 +243,28 @@ class MainActivity : Activity() {
             isClickable = true
         }
         col.addView(ocrStatus)
+        col.addView(spaced(button("🌐  ترجمة النص") { chooseTranslation(doc) }, 7))
         col.addView(spaced(button("🗑️  نقل إلى سلة المحذوفات") { db.trash(doc.id); library() }, 10))
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         startOcr(doc, ocrStatus)
     }
+    private fun chooseTranslation(doc: StudyDocument) {
+        val text = db.ocrText(doc.id)
+        if (text.isNullOrBlank()) {
+            toast("انتظري انتهاء فحص النص أولًا.")
+            return
+        }
+        val providers = arrayOf("Google Translate", "DeepL", "Microsoft Translator")
+        AlertDialog.Builder(this).setTitle("اختاري خدمة الترجمة")
+            .setItems(providers) { _, which ->
+                val intent = Intent(this, TranslationActivity::class.java)
+                    .putExtra(TranslationActivity.EXTRA_TEXT, text)
+                    .putExtra(TranslationActivity.EXTRA_PROVIDER, which)
+                startActivity(intent)
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
     private fun parseScheduleCandidates(text: String): List<Triple<Int, String, Pair<Int, Int>>> {
         val variants = listOf(
             listOf("الأحد", "الاحد"), listOf("الاثنين", "الإثنين"), listOf("الثلاثاء"),
