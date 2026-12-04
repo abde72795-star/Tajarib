@@ -238,8 +238,8 @@ class MainActivity : Activity() {
 
     private fun addTask() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), 0) }
-        val title = EditText(this).apply { hint = "اسم الواجب أو المهمة"; singleLine = true }
-        val subject = EditText(this).apply { hint = "المادة (اختياري)"; singleLine = true }
+        val title = EditText(this).apply { hint = "اسم الواجب أو المهمة"; setSingleLine(true) }
+        val subject = EditText(this).apply { hint = "المادة (اختياري)"; setSingleLine(true) }
         box.addView(title); box.addView(subject)
         var due = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
         val date = android.widget.Button(this).apply {
