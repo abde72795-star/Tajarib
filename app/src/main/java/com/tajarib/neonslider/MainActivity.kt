@@ -33,6 +33,7 @@ import com.tajarib.neonslider.data.StudyDocument
 import com.tajarib.neonslider.worker.TrashCleanupWorker
 import com.tajarib.neonslider.worker.TaskReminderWorker
 import com.tajarib.neonslider.data.StudyNote
+import com.tajarib.neonslider.ocr.LocalOcr
 import java.io.File
 import java.io.FileOutputStream
 import java.text.DateFormat
@@ -203,9 +204,38 @@ class MainActivity : Activity() {
             }
         }
         col.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
+        val ocrStatus = label("يجري فحص النصوص تلقائيًا…", 12f, muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(8), dp(6), dp(4))
+            isClickable = true
+        }
+        col.addView(ocrStatus)
         col.addView(spaced(button("🗑️  نقل إلى سلة المحذوفات") { db.trash(doc.id); library() }, 10))
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        startOcr(doc, ocrStatus)
+    }
+    private fun startOcr(doc: StudyDocument, status: TextView) {
+        val saved = db.ocrText(doc.id)
+        if (!saved.isNullOrBlank()) {
+            status.text = "تم استخراج النص · اضغطي لعرضه"
+            status.setOnClickListener { AlertDialog.Builder(this).setTitle("النص المستخرج").setMessage(saved).setPositiveButton("إغلاق", null).show() }
+            return
+        }
+        Thread {
+            val result = runCatching { LocalOcr.recognize(this, File(doc.path)) }
+            runOnUiThread {
+                val pair = result.getOrNull()
+                if (pair != null && pair.first.isNotBlank()) {
+                    db.saveOcr(doc.id, pair.first, pair.second)
+                    status.text = "اكتمل فحص النص · الثقة ${pair.second}% · اضغطي لعرضه"
+                    status.setOnClickListener { AlertDialog.Builder(this).setTitle("النص المستخرج").setMessage(pair.first).setPositiveButton("إغلاق", null).show() }
+                } else {
+                    status.text = "تعذّر استخراج نص واضح من هذه الصورة."
+                    status.setOnClickListener { startOcr(doc, status) }
+                }
+            }
+        }.start()
     }
     private fun sampleSize(w: Int, h: Int, max: Int): Int {
         var sample = 1

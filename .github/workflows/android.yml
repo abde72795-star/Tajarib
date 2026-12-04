@@ -29,6 +29,12 @@ jobs:
           packages: platform-tools
       - name: Install required Android packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Download offline OCR language models
+        run: |
+          mkdir -p app/src/main/assets/tessdata
+          for lang in ara eng fra; do
+            curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/${lang}.traineddata" -o "app/src/main/assets/tessdata/${lang}.traineddata"
+          done
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK

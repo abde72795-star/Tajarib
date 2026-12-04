@@ -9,7 +9,7 @@ data class StudyDocument(val id: Long, val title: String, val path: String, val 
 data class StudyTask(val id: Long, val title: String, val subject: String, val dueAt: Long, val isDone: Boolean)
 data class StudyNote(val id: Long, val title: String, val body: String, val updatedAt: Long)
 
-class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "study_assistant.db", null, 2) {
+class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "study_assistant.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, path TEXT NOT NULL UNIQUE, mime_type TEXT NOT NULL, created_at INTEGER NOT NULL, deleted_at INTEGER)")
         db.execSQL("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', due_at INTEGER NOT NULL, is_done INTEGER NOT NULL DEFAULT 0)")
@@ -17,11 +17,15 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         db.execSQL("CREATE INDEX idx_tasks_due ON tasks(due_at)")
         db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, updated_at INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX idx_notes_updated ON notes(updated_at)")
+        db.execSQL("CREATE TABLE document_results (document_id INTEGER PRIMARY KEY, ocr_text TEXT NOT NULL, confidence INTEGER NOT NULL, created_at INTEGER NOT NULL)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, updated_at INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at)")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS document_results (document_id INTEGER PRIMARY KEY, ocr_text TEXT NOT NULL, confidence INTEGER NOT NULL, created_at INTEGER NOT NULL)")
         }
     }
 
@@ -100,4 +104,16 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         return result
     }
     fun deleteNote(id: Long) { writableDatabase.delete("notes", "id=?", arrayOf(id.toString())) }
+
+    fun saveOcr(documentId: Long, text: String, confidence: Int) {
+        val values = ContentValues().apply {
+            put("document_id", documentId); put("ocr_text", text); put("confidence", confidence); put("created_at", System.currentTimeMillis())
+        }
+        writableDatabase.insertWithOnConflict("document_results", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+    fun ocrText(documentId: Long): String? {
+        readableDatabase.query("document_results", arrayOf("ocr_text"), "document_id=?", arrayOf(documentId.toString()), null, null, null).use { c ->
+            return if (c.moveToFirst()) c.getString(0) else null
+        }
+    }
 }
