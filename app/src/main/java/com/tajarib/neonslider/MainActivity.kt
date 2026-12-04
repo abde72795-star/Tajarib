@@ -19,6 +19,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.Spinner
+import android.widget.ArrayAdapter
+import android.widget.TimePicker
 import androidx.core.content.FileProvider
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -34,6 +37,7 @@ import com.tajarib.neonslider.worker.TrashCleanupWorker
 import com.tajarib.neonslider.worker.TaskReminderWorker
 import com.tajarib.neonslider.data.StudyNote
 import com.tajarib.neonslider.data.StudyFlashcard
+import com.tajarib.neonslider.data.TimetableEntry
 import com.tajarib.neonslider.ocr.LocalOcr
 import java.io.File
 import java.io.FileOutputStream
@@ -137,6 +141,7 @@ class MainActivity : Activity() {
         c.addView(spaced(button("📒  ملاحظاتي") { notes() }, 9))
         c.addView(spaced(button("🗂️  بطاقات المراجعة") { flashcards() }, 9))
         c.addView(spaced(button("📅  التقويم والاختبارات") { calendar() }, 9))
+        c.addView(spaced(button("📚  جدولي الدراسي") { timetable() }, 9))
         c.addView(spaced(button("🗑️  سلة المحذوفات") { trash() }, 9))
         c.addView(spaced(label("يمكنكِ استعادة ما تحذفينه خلال يومين. 💗", 12f, muted).apply { gravity = Gravity.CENTER }, 20))
         setContentView(root)
@@ -388,6 +393,48 @@ class MainActivity : Activity() {
                     db.saveNote(note?.id, heading.ifBlank { "ملاحظة بدون عنوان" }, content)
                     notes()
                 } else toast("اكتبي شيئًا قبل الحفظ.")
+            }.show()
+    }
+
+    private val weekDays = arrayOf("السبت", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة")
+
+    private fun timetable() {
+        val (root, c) = screen("جدولي الدراسي 📚")
+        c.addView(button("‹  الرئيسية") { home() })
+        c.addView(spaced(button("＋  إضافة حصة") { addScheduleEntry() }, 10))
+        val entries = db.timetable()
+        if (entries.isEmpty()) c.addView(spaced(label("أضيفي حصصك لتظهر مرتبة حسب أيام الأسبوع.", 14f, muted), 18))
+        entries.groupBy { it.dayOfWeek }.forEach { (day, lessons) ->
+            c.addView(spaced(label(weekDays.getOrElse(day) { "يوم غير محدد" }, 16f, ink, true), 14))
+            lessons.forEach { item ->
+                val start = "%02d:%02d".format(item.startMinute / 60, item.startMinute % 60)
+                val end = "%02d:%02d".format(item.endMinute / 60, item.endMinute % 60)
+                c.addView(spaced(label(start + " – " + end + "   " + item.subject, 14f, muted), 4))
+                c.addView(spaced(button("حذف الحصة") { db.deleteSchedule(item.id); timetable() }, 2))
+            }
+        }
+        setContentView(root)
+    }
+
+    private fun addScheduleEntry() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
+        val day = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, weekDays.toList()) }
+        val subject = EditText(this).apply { hint = "اسم المادة"; setSingleLine(true) }
+        val start = TimePicker(this).apply { setIs24HourView(true) }
+        val end = TimePicker(this).apply { setIs24HourView(true) }
+        box.addView(label("اليوم", 13f, muted)); box.addView(day)
+        box.addView(subject)
+        box.addView(label("بداية الحصة", 13f, muted)); box.addView(start)
+        box.addView(label("نهاية الحصة", 13f, muted)); box.addView(end)
+        AlertDialog.Builder(this).setTitle("إضافة حصة").setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("حفظ") { _, _ ->
+                val name = subject.text.toString().trim()
+                val from = start.hour * 60 + start.minute
+                val to = end.hour * 60 + end.minute
+                if (name.isNotEmpty() && to > from) {
+                    db.addSchedule(day.selectedItemPosition, name, from, to)
+                    timetable()
+                } else toast("تحققي من اسم المادة ووقت النهاية.")
             }.show()
     }
 

@@ -9,8 +9,9 @@ data class StudyDocument(val id: Long, val title: String, val path: String, val 
 data class StudyTask(val id: Long, val title: String, val subject: String, val dueAt: Long, val isDone: Boolean)
 data class StudyNote(val id: Long, val title: String, val body: String, val updatedAt: Long)
 data class StudyFlashcard(val id: Long, val front: String, val back: String, val updatedAt: Long)
+data class TimetableEntry(val id: Long, val dayOfWeek: Int, val subject: String, val startMinute: Int, val endMinute: Int)
 
-class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "study_assistant.db", null, 4) {
+class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "study_assistant.db", null, 5) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, path TEXT NOT NULL UNIQUE, mime_type TEXT NOT NULL, created_at INTEGER NOT NULL, deleted_at INTEGER)")
         db.execSQL("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', due_at INTEGER NOT NULL, is_done INTEGER NOT NULL DEFAULT 0)")
@@ -20,6 +21,7 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         db.execSQL("CREATE INDEX idx_notes_updated ON notes(updated_at)")
         db.execSQL("CREATE TABLE document_results (document_id INTEGER PRIMARY KEY, ocr_text TEXT NOT NULL, confidence INTEGER NOT NULL, created_at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE flashcards (id INTEGER PRIMARY KEY AUTOINCREMENT, front TEXT NOT NULL, back TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE timetable (id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER NOT NULL, subject TEXT NOT NULL, start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
@@ -31,6 +33,9 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         }
         if (oldVersion < 4) {
             db.execSQL("CREATE TABLE IF NOT EXISTS flashcards (id INTEGER PRIMARY KEY AUTOINCREMENT, front TEXT NOT NULL, back TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+        }
+        if (oldVersion < 5) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS timetable (id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER NOT NULL, subject TEXT NOT NULL, start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL)")
         }
     }
 
@@ -116,6 +121,19 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         }
         writableDatabase.insertWithOnConflict("document_results", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
+    fun addSchedule(day: Int, subject: String, startMinute: Int, endMinute: Int): Long {
+        val values = ContentValues().apply { put("day_of_week", day); put("subject", subject); put("start_minute", startMinute); put("end_minute", endMinute) }
+        return writableDatabase.insertOrThrow("timetable", null, values)
+    }
+    fun timetable(): List<TimetableEntry> {
+        val result = mutableListOf<TimetableEntry>()
+        readableDatabase.query("timetable", null, null, null, null, null, "day_of_week ASC, start_minute ASC").use { c ->
+            while (c.moveToNext()) result += TimetableEntry(c.getLong(c.getColumnIndexOrThrow("id")), c.getInt(c.getColumnIndexOrThrow("day_of_week")), c.getString(c.getColumnIndexOrThrow("subject")), c.getInt(c.getColumnIndexOrThrow("start_minute")), c.getInt(c.getColumnIndexOrThrow("end_minute")))
+        }
+        return result
+    }
+    fun deleteSchedule(id: Long) { writableDatabase.delete("timetable", "id=?", arrayOf(id.toString())) }
+
     fun saveFlashcard(id: Long?, front: String, back: String): Long {
         val values = ContentValues().apply { put("front", front); put("back", back); put("updated_at", System.currentTimeMillis()) }
         return if (id == null) writableDatabase.insertOrThrow("flashcards", null, values) else {
