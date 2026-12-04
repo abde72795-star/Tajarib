@@ -143,6 +143,7 @@ class MainActivity : Activity() {
         c.addView(spaced(button("🗂️  بطاقات المراجعة") { flashcards() }, 9))
         c.addView(spaced(button("📅  التقويم والاختبارات") { calendar() }, 9))
         c.addView(spaced(button("📚  جدولي الدراسي") { timetable() }, 9))
+        c.addView(spaced(button("🎨  مساحة الرسم") { drawing() }, 9))
         c.addView(spaced(button("🗑️  سلة المحذوفات") { trash() }, 9))
         c.addView(spaced(label("يمكنكِ استعادة ما تحذفينه خلال يومين. 💗", 12f, muted).apply { gravity = Gravity.CENTER }, 20))
         setContentView(root)
@@ -469,6 +470,32 @@ class MainActivity : Activity() {
     }
 
     private val weekDays = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+
+    private fun drawing() {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(12), dp(12), dp(12), dp(12)) }
+        val toolbar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        toolbar.addView(button("‹  رجوع") { home() }, LinearLayout.LayoutParams(0, -2, 1f))
+        val pad = DrawingPadView(this)
+        toolbar.addView(button("مسح") { pad.clear() }, LinearLayout.LayoutParams(0, -2, 1f))
+        toolbar.addView(button("لون") { pad.nextColor() }, LinearLayout.LayoutParams(0, -2, 1f))
+        toolbar.addView(button("حفظ") {
+            runCatching {
+                val file = File(filesDir, "library/drawing_" + System.currentTimeMillis() + ".png")
+                file.parentFile?.mkdirs()
+                val bitmap = pad.exportBitmap()
+                FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+                viewer(register(file, "image/png"))
+            }.onFailure { toast("تعذّر حفظ الرسم.") }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(toolbar)
+        root.addView(label("ارسمي مخططًا أو ملاحظاتك بإصبعك ✨", 13f, muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(8))
+        })
+        root.addView(pad, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(0, dp(6), 0, dp(6)) })
+        setContentView(root)
+    }
 
     private fun timetable() {
         val (root, c) = screen("جدولي الدراسي 📚")
