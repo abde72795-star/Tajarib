@@ -7,15 +7,23 @@ import android.database.sqlite.SQLiteOpenHelper
 
 data class StudyDocument(val id: Long, val title: String, val path: String, val mimeType: String, val createdAt: Long)
 data class StudyTask(val id: Long, val title: String, val subject: String, val dueAt: Long, val isDone: Boolean)
+data class StudyNote(val id: Long, val title: String, val body: String, val updatedAt: Long)
 
-class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "study_assistant.db", null, 1) {
+class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "study_assistant.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, path TEXT NOT NULL UNIQUE, mime_type TEXT NOT NULL, created_at INTEGER NOT NULL, deleted_at INTEGER)")
         db.execSQL("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', due_at INTEGER NOT NULL, is_done INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE INDEX idx_documents_deleted ON documents(deleted_at)")
         db.execSQL("CREATE INDEX idx_tasks_due ON tasks(due_at)")
+        db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX idx_notes_updated ON notes(updated_at)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at)")
+        }
+    }
 
     fun addDocument(title: String, path: String, mime: String, created: Long): Long {
         val values = ContentValues().apply {
@@ -77,4 +85,19 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         writableDatabase.update("tasks", ContentValues().apply { put("is_done", if (done) 1 else 0) }, "id=?", arrayOf(id.toString()))
     }
     fun deleteTask(id: Long) { writableDatabase.delete("tasks", "id=?", arrayOf(id.toString())) }
+
+    fun saveNote(id: Long?, title: String, body: String): Long {
+        val values = ContentValues().apply { put("title", title); put("body", body); put("updated_at", System.currentTimeMillis()) }
+        return if (id == null) writableDatabase.insertOrThrow("notes", null, values) else {
+            writableDatabase.update("notes", values, "id=?", arrayOf(id.toString())); id
+        }
+    }
+    fun notes(): List<StudyNote> {
+        val result = mutableListOf<StudyNote>()
+        readableDatabase.query("notes", null, null, null, null, null, "updated_at DESC").use { c ->
+            while (c.moveToNext()) result += StudyNote(c.getLong(c.getColumnIndexOrThrow("id")), c.getString(c.getColumnIndexOrThrow("title")), c.getString(c.getColumnIndexOrThrow("body")), c.getLong(c.getColumnIndexOrThrow("updated_at")))
+        }
+        return result
+    }
+    fun deleteNote(id: Long) { writableDatabase.delete("notes", "id=?", arrayOf(id.toString())) }
 }

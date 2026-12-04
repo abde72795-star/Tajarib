@@ -20,12 +20,19 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.workDataOf
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.tajarib.neonslider.data.StudyDatabase
 import com.tajarib.neonslider.data.StudyDocument
 import com.tajarib.neonslider.worker.TrashCleanupWorker
+import com.tajarib.neonslider.worker.TaskReminderWorker
+import com.tajarib.neonslider.data.StudyNote
 import java.io.File
 import java.io.FileOutputStream
 import java.text.DateFormat
@@ -49,6 +56,10 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.rgb(255, 239, 246)
         window.navigationBarColor = Color.rgb(255, 239, 246)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        createReminderChannel()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 71)
+        }
         home()
     }
 
@@ -96,6 +107,7 @@ class MainActivity : Activity() {
         c.addView(spaced(label("مساحتي الدراسية", 20f, ink, true), 22))
         c.addView(spaced(button("📚  مكتبتي · الصور المحفوظة") { library() }, 8))
         c.addView(spaced(button("📝  واجباتي ومواعيدي") { tasks() }, 9))
+        c.addView(spaced(button("📒  ملاحظاتي") { notes() }, 9))
         c.addView(spaced(button("🗑️  سلة المحذوفات") { trash() }, 9))
         c.addView(spaced(label("يمكنكِ استعادة ما تحذفينه خلال يومين. 💗", 12f, muted).apply { gravity = Gravity.CENTER }, 20))
         setContentView(root)
@@ -256,8 +268,68 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("إضافة واجب").setView(box).setNegativeButton("إلغاء", null)
             .setPositiveButton("حفظ") { _, _ ->
                 val name = title.text.toString().trim()
-                if (name.isNotEmpty()) { db.addTask(name, subject.text.toString().trim(), due); tasks() }
+                if (name.isNotEmpty()) {
+                    val material = subject.text.toString().trim()
+                    val id = db.addTask(name, material, due)
+                    scheduleTaskReminders(id, name, material, due)
+                    tasks()
+                }
                 else toast("اكتبي اسم الواجب أولًا.")
+            }.show()
+    }
+
+    private fun createReminderChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel("study_reminders", "تذكيرات الدراسة", NotificationManager.IMPORTANCE_DEFAULT)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun scheduleTaskReminders(id: Long, title: String, subject: String, dueAt: Long) {
+        val manager = WorkManager.getInstance(this)
+        fun enqueue(suffix: String, triggerAt: Long, message: String) {
+            val delay = (triggerAt - System.currentTimeMillis()).coerceAtLeast(0L)
+            val request = OneTimeWorkRequestBuilder<TaskReminderWorker>()
+                .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+                .setInputData(workDataOf("task_id" to id, "title" to title, "subject" to subject, "message" to message, "notification_id" to (id * 10 + if (suffix == "day") 1 else 2).toInt()))
+                .build()
+            manager.enqueueUniqueWork("study_task_${id}_$suffix", androidx.work.ExistingWorkPolicy.REPLACE, request)
+        }
+        val dayBefore = dueAt - TimeUnit.DAYS.toMillis(1)
+        if (dayBefore > System.currentTimeMillis()) enqueue("day", dayBefore, "موعد التسليم غدًا")
+        if (dueAt > System.currentTimeMillis()) enqueue("due", dueAt, "موعد تسليم الواجب الآن")
+    }
+
+    private fun notes() {
+        val (root, c) = screen("ملاحظاتي 📒")
+        c.addView(button("‹  الرئيسية") { home() })
+        c.addView(spaced(button("＋  ملاحظة جديدة") { editNote(null) }, 10))
+        val items = db.notes()
+        if (items.isEmpty()) c.addView(spaced(label("احتفظي بأفكارك وملخصاتك هنا 🌷", 14f, muted), 20))
+        items.forEach { note ->
+            c.addView(spaced(button("📖  ${note.title}") { editNote(note) }, 9))
+            c.addView(spaced(label(note.body, 13f, muted), 2))
+            c.addView(spaced(button("حذف الملاحظة") {
+                AlertDialog.Builder(this).setMessage("حذف هذه الملاحظة؟").setNegativeButton("إلغاء", null)
+                    .setPositiveButton("حذف") { _, _ -> db.deleteNote(note.id); notes() }.show()
+            }, 4))
+        }
+        setContentView(root)
+    }
+
+    private fun editNote(note: StudyNote?) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), 0) }
+        val title = EditText(this).apply { hint = "عنوان الملاحظة"; setSingleLine(true); setText(note?.title ?: "") }
+        val body = EditText(this).apply { hint = "اكتبي ملاحظتك أو ملخصك هنا"; minLines = 5; gravity = Gravity.TOP; setText(note?.body ?: "") }
+        box.addView(title); box.addView(body)
+        AlertDialog.Builder(this).setTitle(if (note == null) "ملاحظة جديدة" else "تعديل الملاحظة").setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("حفظ") { _, _ ->
+                val heading = title.text.toString().trim()
+                val content = body.text.toString().trim()
+                if (heading.isNotEmpty() || content.isNotEmpty()) {
+                    db.saveNote(note?.id, heading.ifBlank { "ملاحظة بدون عنوان" }, content)
+                    notes()
+                } else toast("اكتبي شيئًا قبل الحفظ.")
             }.show()
     }
 
