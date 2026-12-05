@@ -174,6 +174,8 @@ class MainActivity : Activity() {
         return root to content
     }
 
+    private fun darkMode() = getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)
+
     private fun home() {
         val (root, c) = screen("صباح الورد 🌷")
         val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
@@ -209,13 +211,35 @@ class MainActivity : Activity() {
         c.addView(spaced(button("🖼️  اختيار صورة من الهاتف") { gallery() }, 9))
         c.addView(spaced(button("📄  اختيار ملف PDF") { pickPdf() }, 9))
         c.addView(spaced(label("مساحتي الدراسية", 20f, ink, true), 22))
-        c.addView(spaced(button("📚  مكتبتي · الصور المحفوظة") { library() }, 8))
-        c.addView(spaced(button("📝  واجباتي ومواعيدي") { tasks() }, 9))
-        c.addView(spaced(button("📒  ملاحظاتي") { notes() }, 9))
-        c.addView(spaced(button("🗂️  بطاقات المراجعة") { flashcards() }, 9))
-        c.addView(spaced(button("📅  التقويم والاختبارات") { calendar() }, 9))
-        c.addView(spaced(button("📚  جدولي الدراسي") { timetable() }, 9))
-        c.addView(spaced(button("🎨  مساحة الرسم") { drawing() }, 9))
+        c.addView(spaced(label("مساحتي الدراسية",20f,ink,true),10))
+        val menu=android.widget.GridLayout(this).apply { columnCount=2; useDefaultMargins=true }
+        val destinations=listOf(
+            Triple("🖼️","مكتبتي · الصور", { library() }),
+            Triple("📝","واجباتي ومواعيدي", { tasks() }),
+            Triple("📒","ملاحظاتي", { notes() }),
+            Triple("🪄","بطاقات المراجعة", { flashcards() }),
+            Triple("📅","التقويم والاختبارات", { calendar() }),
+            Triple("📚","جدولي الدراسي", { timetable() }),
+            Triple("🎨","مساحة الرسم", { drawing() })
+        )
+        destinations.forEach { (icon,title,action) ->
+            val tile=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+                background=android.graphics.drawable.GradientDrawable().apply {
+                    setColor(cardColor); cornerRadius=dp(22).toFloat()
+                    setStroke(dp(1),if(darkMode()) Color.rgb(84,65,90) else Color.rgb(123,210,202))
+                }
+                elevation=dp(3).toFloat(); setPadding(dp(8),dp(9),dp(8),dp(8))
+                isClickable=true; isFocusable=true; setOnClickListener { action() }
+            }
+            tile.addView(label(icon,27f,Color.rgb(75,180,174),true).apply { gravity=Gravity.CENTER })
+            tile.addView(label(title,12f,ink,true).apply { gravity=Gravity.CENTER; setPadding(0,dp(5),0,0); maxLines=2 })
+            menu.addView(tile,android.widget.GridLayout.LayoutParams().apply {
+                width=0; height=dp(112); columnSpec=android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f)
+                setMargins(dp(4),dp(4),dp(4),dp(4))
+            })
+        }
+        c.addView(menu)
         setContentView(root)
         atHome = true
     }
