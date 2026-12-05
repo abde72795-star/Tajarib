@@ -29,6 +29,7 @@ class DrawingPadView(context: Context) : View(context) {
     private var twoFingerMoved = false
     private var lastCentroidX = 0f
     private var lastCentroidY = 0f
+    private var twoFingerStartDistance = 0f
     private var pendingTwoFingerUndo = false
     private var twoFingerStart = 0L
     private var twoFingerX = 0f
@@ -135,6 +136,7 @@ class DrawingPadView(context: Context) : View(context) {
                     twoFingerY = (event.getY(0) + event.getY(1)) / 2f
                     lastCentroidX = twoFingerX
                     lastCentroidY = twoFingerY
+                    twoFingerStartDistance = abs(event.getX(0) - event.getX(1))
                     activePath = null
                 }
                 return true
@@ -143,7 +145,8 @@ class DrawingPadView(context: Context) : View(context) {
                 if (event.pointerCount >= 2) {
                     val cx = (event.getX(0) + event.getX(1)) / 2f
                     val cy = (event.getY(0) + event.getY(1)) / 2f
-                    if (abs(cx-twoFingerX) + abs(cy-twoFingerY) > 12f || scaleDetector.isInProgress) {
+                    if (abs(cx-twoFingerX) + abs(cy-twoFingerY) > 12f ||
+                        abs(abs(event.getX(0)-event.getX(1))-twoFingerStartDistance) > 12f || scaleDetector.isInProgress) {
                         twoFingerMoved = true
                         pendingTwoFingerUndo = false
                     }
