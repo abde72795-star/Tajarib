@@ -11,7 +11,7 @@ class DrawingPadView(context: Context) : View(context) {
     enum class Brush { PEN, PENCIL, MARKER, SOFT, ERASER }
     enum class Paper { BLANK, GRID, DOTS, LINES }
     private data class Stroke(val path: Path, val color: Int, val width: Float, val brush: Brush)
-    private data class NoteText(val value: String, val x: Float, val y: Float, val color: Int, val size: Float)
+    private data class NoteText(val value: String, val x: Float, val y: Float, val color: Int, val size: Float, val fontStyle: Int)
     private val strokes = mutableListOf<Stroke>()
     private val texts = mutableListOf<NoteText>()
     private var activePath: Path? = null
@@ -60,8 +60,8 @@ class DrawingPadView(context: Context) : View(context) {
     fun setWidth(width: Float) { brushWidth = width.coerceIn(1.5f, 42f) }
     fun setPaper(value: Paper) { paper = value; invalidate() }
     fun zoomBy(factor: Float) { scale = (scale * factor).coerceIn(.5f, 4f); invalidate() }
-    fun addText(value: String, size: Float = 26f) {
-        if (value.isNotBlank()) { texts.add(NoteText(value, width / (2f * scale), height / (2f * scale), activeColor, size)); invalidate() }
+    fun addText(value: String, size: Float = 26f, fontStyle: Int = 0) {
+        if (value.isNotBlank()) { texts.add(NoteText(value, width / (2f * scale), height / (2f * scale), activeColor, size, fontStyle.coerceIn(0, 3))); invalidate() }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -75,7 +75,7 @@ class DrawingPadView(context: Context) : View(context) {
         activePath?.let { drawStroke(canvas, Stroke(it, activeColor, brushWidth, activeBrush)) }
         canvas.restoreToCount(layer)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
-        texts.forEach { item -> textPaint.color = item.color; textPaint.textSize = item.size; canvas.drawText(item.value, item.x, item.y, textPaint) }
+        texts.forEach { item -> textPaint.color = item.color; textPaint.textSize = item.size; textPaint.typeface = Typeface.create("sans-serif", item.fontStyle); canvas.drawText(item.value, item.x, item.y, textPaint) }
         canvas.restoreToCount(save)
     }
 
