@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -242,10 +244,19 @@ class VaultActivity : Activity() {
             preview?.delete(); preview = temp
             val mime = contentMime(name)
             val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-            root.addView(Button(this).apply {
+            val previewActions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            previewActions.addView(Button(this).apply {
                 text = "‹ رجوع"; isAllCaps = false
                 setOnClickListener { returnToGrid() }
-            })
+            },LinearLayout.LayoutParams(0,dp(46),1f))
+            previewActions.addView(Button(this).apply {
+                text = "⤢ تدوير الشاشة"; isAllCaps = false
+                setOnClickListener {
+                    requestedOrientation = if(resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE)
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                }
+            },LinearLayout.LayoutParams(0,dp(46),1f))
+            root.addView(previewActions)
             if (mime.startsWith("video/")) {
                 val player=VideoView(this); video=player
                 root.addView(player,LinearLayout.LayoutParams(-1,0,1f))
@@ -501,11 +512,17 @@ class VaultActivity : Activity() {
     }
 
     override fun onStop() {
-        if (!externalPickerInProgress) {
+        // Rotation is a configuration change, not leaving the authenticated vault.
+        if (!externalPickerInProgress && !isChangingConfigurations) {
             lock()
             reauthenticateOnReturn = !isFinishing
         }
         super.onStop()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        video?.post { video?.requestLayout(); video?.invalidate() }
     }
 
     override fun onRestart() {
