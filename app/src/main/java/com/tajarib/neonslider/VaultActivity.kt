@@ -37,6 +37,7 @@ class VaultActivity : Activity() {
     private val pink get() = Color.rgb(255, 105, 177)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)) R.style.AppTheme_Dark else R.style.AppTheme_Light)
         super.onCreate(savedInstanceState)
         window.statusBarColor = page
         window.navigationBarColor = page
