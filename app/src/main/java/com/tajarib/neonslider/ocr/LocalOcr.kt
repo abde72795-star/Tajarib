@@ -16,9 +16,13 @@ object LocalOcr {
         if (!data.exists()) data.mkdirs()
         for (language in listOf("ara", "eng", "fra")) {
             val target = File(data, "$language.traineddata")
-            if (!target.exists() || target.length() == 0L) {
-                context.assets.open("tessdata/$language.traineddata").use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
+            if (!target.exists() || target.length() < 100_000L) {
+                try {
+                    context.assets.open("tessdata/$language.traineddata").use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                } catch (error: Exception) {
+                    throw IllegalStateException("ملف اللغة $language غير مضمّن في نسخة التطبيق. أعيدي تثبيت آخر APK مبني.", error)
                 }
             }
         }
