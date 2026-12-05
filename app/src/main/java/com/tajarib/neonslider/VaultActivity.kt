@@ -18,6 +18,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.*
 import java.io.File
+import java.io.FileOutputStream
 import java.security.MessageDigest
 import kotlin.math.max
 
@@ -300,10 +301,12 @@ class VaultActivity : Activity() {
                 } })
                 tools.addView(Button(this).apply { text="حفظ التعديل"; setOnClickListener {
                     runCatching {
+                        val transformed=if (image.rotation % 360f != 0f) Bitmap.createBitmap(shown,0,0,shown.width,shown.height,android.graphics.Matrix().apply { postRotate(image.rotation) },true) else shown
                         val out=File(cacheDir,"vault_edited_"+System.currentTimeMillis()+".jpg")
-                        FileOutputStream(out).use { shown.compress(Bitmap.CompressFormat.JPEG,94,it) }
-                        val newLocked=PrivateVault.encrypt(this@VaultActivity,out.inputStream(),name.substringBeforeLast('.', "image")+"_edited.jpg")
+                        FileOutputStream(out).use { transformed.compress(Bitmap.CompressFormat.JPEG,94,it) }
+                        PrivateVault.encrypt(this@VaultActivity,out.inputStream(),name.substringBeforeLast('.', "image")+"_edited.jpg")
                         out.delete()
+                        if (transformed !== shown) transformed.recycle()
                         Toast.makeText(this@VaultActivity,"حُفظت نسخة معدلة داخل الخزنة.",Toast.LENGTH_SHORT).show()
                     }.onFailure { Toast.makeText(this@VaultActivity,"تعذّر حفظ التعديل.",Toast.LENGTH_SHORT).show() }
                 } })
