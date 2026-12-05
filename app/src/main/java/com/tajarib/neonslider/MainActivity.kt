@@ -73,6 +73,7 @@ class MainActivity : Activity() {
     private var pdfPageIndex = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)) R.style.AppTheme_Dark else R.style.AppTheme_Light)
         super.onCreate(savedInstanceState)
         applyPalette()
         db = StudyDatabase(this)
