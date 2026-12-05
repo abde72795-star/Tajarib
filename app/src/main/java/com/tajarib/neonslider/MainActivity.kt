@@ -894,18 +894,32 @@ class MainActivity : Activity() {
         tool(top, "‹ رجوع") { home() }
         tool(top, "↶ تراجع") { pad.undo() }
         tool(top, "🖌 الفرش") {
-            val names = arrayOf("🖊 قلم", "✏️ رصاص", "🖍 تمييز", "🫧 ضبابي", "🩷 ممحاة ناعمة", "🧽 ممحاة عريضة", "◻ ممحاة دقيقة")
-            val brushes = arrayOf(DrawingPadView.Brush.PEN, DrawingPadView.Brush.PENCIL, DrawingPadView.Brush.MARKER,
-                DrawingPadView.Brush.SOFT, DrawingPadView.Brush.ERASER, DrawingPadView.Brush.ERASER_SOFT, DrawingPadView.Brush.ERASER_BLOCK)
-            val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)) }
-            panel.addView(label("اختاري أداة الرسم", 14f, ink, true).apply { gravity = Gravity.CENTER; setPadding(0,0,0,dp(8)) })
-            val grid = android.widget.GridLayout(this).apply { columnCount = 3 }
-            names.forEachIndexed { i, name ->
-                val b = button(name) { pad.setBrush(brushes[i]) }
-                grid.addView(b, android.widget.GridLayout.LayoutParams().apply { width = dp(104); height = dp(68); setMargins(dp(3),dp(3),dp(3),dp(3)) })
+            val names = arrayOf("🖊 قلم","✏️ رصاص","🖍 تمييز","🫧 ضبابي","🩷","🧽","◻")
+            val labels = arrayOf("قلم","رصاص","تمييز","ناعم","ممحاة","عريضة","دقيقة")
+            val brushes = arrayOf(DrawingPadView.Brush.PEN,DrawingPadView.Brush.PENCIL,DrawingPadView.Brush.MARKER,
+                DrawingPadView.Brush.SOFT,DrawingPadView.Brush.ERASER,DrawingPadView.Brush.ERASER_SOFT,DrawingPadView.Brush.ERASER_BLOCK)
+            val popup=android.app.Dialog(this)
+            val panel=FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
+            panel.addView(label("اختاري الفرشاة",14f,ink,true).apply {
+                gravity=Gravity.CENTER; setBackground(shape(cardColor,30)); setPadding(dp(12),dp(8),dp(12),dp(8))
+            },FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
+            names.forEachIndexed { i,name ->
+                val chip=TextView(this).apply {
+                    text=name+"\n"+labels[i]; textSize=12f; gravity=Gravity.CENTER; setTextColor(ink)
+                    background=shape(cardColor,24); elevation=dp(6).toFloat()
+                    setOnClickListener { pad.setBrush(brushes[i]); popup.dismiss() }
+                }
+                val angle=(-90.0+i*(360.0/names.size))*Math.PI/180.0
+                panel.addView(chip,FrameLayout.LayoutParams(dp(76),dp(66),Gravity.CENTER).apply {
+                    // translation places the brush choices around the center as a radial Sketchbook-style palette.
+                })
+                chip.translationX=(kotlin.math.cos(angle)*dp(100)).toFloat()
+                chip.translationY=(kotlin.math.sin(angle)*dp(100)).toFloat()
             }
-            panel.addView(grid)
-            AlertDialog.Builder(this).setView(panel).setNegativeButton("إغلاق", null).show()
+            popup.setContentView(panel)
+            popup.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            popup.show()
+            popup.window?.setLayout(dp(300),dp(300))
         }
         tool(top, "نوع الورقة") {
             AlertDialog.Builder(this).setTitle("نوع الصفحة")
@@ -917,6 +931,8 @@ class MainActivity : Activity() {
                 private val heart = Path()
                 private val p = Paint(Paint.ANTI_ALIAS_FLAG)
                 private var selected = Color.rgb(236,116,166)
+                private var markerX = 0f
+                private var markerY = 0f
                 init { setLayerType(View.LAYER_TYPE_SOFTWARE, null) }
                 override fun onDraw(canvas: android.graphics.Canvas) {
                     val w = width.toFloat(); val h = height.toFloat()
@@ -932,12 +948,13 @@ class MainActivity : Activity() {
                     canvas.drawRect(0f,0f,w,h,p); p.shader=null
                     canvas.restoreToCount(save)
                     p.style=Paint.Style.STROKE; p.strokeWidth=dp(3).toFloat(); p.color=Color.WHITE
-                    canvas.drawCircle(w*.5f,h*.45f,dp(11).toFloat(),p); p.style=Paint.Style.FILL
+                    canvas.drawCircle(if(markerX==0f) w*.5f else markerX,if(markerY==0f) h*.45f else markerY,dp(11).toFloat(),p); p.style=Paint.Style.FILL
                 }
                 override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
                     if(e.action==android.view.MotionEvent.ACTION_DOWN || e.action==android.view.MotionEvent.ACTION_MOVE) {
                         val hue=((Math.toDegrees(kotlin.math.atan2((e.y-height*.45f).toDouble(),(e.x-width*.5f).toDouble()))+360)%360).toFloat()
                         val sat=(kotlin.math.sqrt(((e.x-width*.5f)*(e.x-width*.5f)+(e.y-height*.45f)*(e.y-height*.45f)).toDouble())/(height*.48)).toFloat().coerceIn(.15f,1f)
+                        markerX=e.x; markerY=e.y
                         selected=Color.HSVToColor(floatArrayOf(hue,sat,1f)); pad.setColor(selected); invalidate(); return true
                     }
                     return true
