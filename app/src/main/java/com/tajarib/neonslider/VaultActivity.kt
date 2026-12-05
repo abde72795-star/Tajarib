@@ -188,10 +188,11 @@ class VaultActivity : Activity() {
                 try { retriever.setDataSource(temp.absolutePath); retriever.getFrameAtTime(1_000_000) }
                 finally { retriever.release() }
             } else {
-                BitmapFactory.decodeFile(temp.absolutePath)?.let { source ->
-                    val ratio = max(source.width, source.height).toFloat() / 480f
-                    if (ratio > 1f) Bitmap.createScaledBitmap(source, (source.width / ratio).toInt().coerceAtLeast(1), (source.height / ratio).toInt().coerceAtLeast(1), true).also { if (it !== source) source.recycle() } else source
-                }
+                val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                BitmapFactory.decodeFile(temp.absolutePath,bounds)
+                var sample=1
+                while (bounds.outWidth/sample>480 || bounds.outHeight/sample>480) sample*=2
+                BitmapFactory.decodeFile(temp.absolutePath,BitmapFactory.Options().apply { inSampleSize=sample })
             }
         } catch (_: Exception) { null }
         finally { temp.delete() }
@@ -309,11 +310,19 @@ class VaultActivity : Activity() {
                 val tools = LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
                 tools.addView(Button(this).apply { text="تدوير ↻"; setOnClickListener { image.rotation=(image.rotation+90f)%360f } })
                 tools.addView(Button(this).apply { text="قص ✂"; setOnClickListener {
-                    val w=(shown.width*.82f).toInt().coerceAtLeast(1); val h=(shown.height*.82f).toInt().coerceAtLeast(1)
-                    val x=(shown.width-w)/2; val y=(shown.height-h)/2
-                    val cropped=Bitmap.createBitmap(shown,x,y,w,h)
-                    if (shown !== bitmap) shown.recycle()
-                    shown=cropped; image.setImageBitmap(shown); image.scaleX=1f; image.scaleY=1f; image.translationX=0f; image.translationY=0f
+                    val amount=SeekBar(this@VaultActivity).apply { max=50; progress=32 }
+                    val box=LinearLayout(this@VaultActivity).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(8),dp(18),0) }
+                    box.addView(TextView(this@VaultActivity).apply { text="حرّكي المؤشر لتحديد مساحة القص"; setTextColor(ink); gravity=Gravity.CENTER })
+                    box.addView(amount)
+                    AlertDialog.Builder(this@VaultActivity).setTitle("قص الصورة").setView(box)
+                        .setNegativeButton("إلغاء",null).setPositiveButton("تطبيق") { _,_ ->
+                            val fraction=(50+amount.progress)/100f
+                            val w=(shown.width*fraction).toInt().coerceAtLeast(1); val h=(shown.height*fraction).toInt().coerceAtLeast(1)
+                            val x=(shown.width-w)/2; val y=(shown.height-h)/2
+                            val cropped=Bitmap.createBitmap(shown,x,y,w,h)
+                            if (shown !== bitmap) shown.recycle()
+                            shown=cropped; image.setImageBitmap(shown); image.scaleX=1f; image.scaleY=1f; image.translationX=0f; image.translationY=0f
+                        }.show()
                 } })
                 tools.addView(Button(this).apply { text="حفظ التعديل"; setOnClickListener {
                     runCatching {
