@@ -332,6 +332,32 @@ class MainActivity : Activity() {
         imageFrame.addView(image, FrameLayout.LayoutParams(-1, -1))
         val scanEffect = ScanEffectView(this)
         imageFrame.addView(scanEffect, FrameLayout.LayoutParams(-1, -1))
+        val zoomScan = button("⌕  إعادة فحص بعد تقريب الصورة") { scanZoomRegion(image, ocrStatus) }.apply {
+            visibility = View.GONE
+            elevation = dp(14).toFloat()
+        }
+        imageFrame.addView(zoomScan, FrameLayout.LayoutParams(-2, dp(44), Gravity.TOP or Gravity.END).apply { setMargins(dp(8),dp(8),dp(8),dp(8)) })
+        val zoomDetector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                val next=(image.scaleX*detector.scaleFactor).coerceIn(1f,5f)
+                image.scaleX=next; image.scaleY=next
+                zoomScan.visibility=if(next>1.05f) View.VISIBLE else View.GONE
+                return true
+            }
+        })
+        var lastTouchX=0f; var lastTouchY=0f
+        image.setOnTouchListener { v,event ->
+            zoomDetector.onTouchEvent(event)
+            when(event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { lastTouchX=event.x; lastTouchY=event.y }
+                android.view.MotionEvent.ACTION_MOVE -> if(event.pointerCount==1 && image.scaleX>1f) {
+                    image.translationX += event.x-lastTouchX; image.translationY += event.y-lastTouchY
+                    lastTouchX=event.x; lastTouchY=event.y
+                }
+                android.view.MotionEvent.ACTION_UP -> v.performClick()
+            }
+            true
+        }
         col.addView(imageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         val ocrStatus = label("يجري فحص النصوص تلقائيًا…", 12f, muted).apply {
             gravity = Gravity.CENTER
@@ -548,6 +574,46 @@ class MainActivity : Activity() {
             }
         }.start()
     }
+    private fun scanZoomRegion(image: ImageView, status: TextView) {
+        val drawable=image.drawable ?: run { toast("الصورة غير جاهزة للفحص."); return }
+        val viewW=image.width.toFloat(); val viewH=image.height.toFloat()
+        if(viewW<=0f || viewH<=0f) return
+        val dw=drawable.intrinsicWidth.toFloat().coerceAtLeast(1f)
+        val dh=drawable.intrinsicHeight.toFloat().coerceAtLeast(1f)
+        val fit=minOf(viewW/dw,viewH/dh)
+        val totalScale=fit*image.scaleX
+        val cropW=(viewW/totalScale).toInt().coerceIn(1,dw.toInt())
+        val cropH=(viewH/totalScale).toInt().coerceIn(1,dh.toInt())
+        val cx=(dw/2f-image.translationX/totalScale).toInt()
+        val cy=(dh/2f-image.translationY/totalScale).toInt()
+        val left=(cx-cropW/2).coerceIn(0,dw.toInt()-cropW)
+        val top=(cy-cropH/2).coerceIn(0,dh.toInt()-cropH)
+        val source=(drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        if(source==null) { toast("تعذّر تجهيز منطقة الصورة."); return }
+        val crop=Bitmap.createBitmap(source,left,top,cropW,cropH)
+        val file=File(cacheDir,"ocr_zoom_"+System.currentTimeMillis()+".jpg")
+        FileOutputStream(file).use { crop.compress(Bitmap.CompressFormat.JPEG,95,it) }
+        crop.recycle()
+        status.text="يجري فحص المنطقة المكبّرة فقط…"
+        Thread {
+            val result=runCatching { LocalOcr.recognize(this,file) }
+            file.delete()
+            runOnUiThread {
+                result.onSuccess { pair ->
+                    status.text=if(pair.first.isNotBlank()) "اكتمل فحص المنطقة المكبّرة · "+pair.second+"%" else "لم يُعثر على نص واضح في المنطقة."
+                    if(pair.first.isNotBlank()) {
+                        val clipboard=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        status.setOnClickListener {
+                            AlertDialog.Builder(this).setTitle("نص المنطقة المكبّرة").setMessage(pair.first)
+                                .setPositiveButton("نسخ") { _,_ -> clipboard.setPrimaryClip(android.content.ClipData.newPlainText("OCR zoom",pair.first)); toast("تم نسخ النص.") }
+                                .setNegativeButton("إغلاق",null).show()
+                        }
+                    }
+                }.onFailure { status.text="تعذّر فحص المنطقة. حاولي مجددًا." }
+            }
+        }.start()
+    }
+
     private fun attachOcrActions(doc: StudyDocument, status: TextView, recognized: String, scan: ScanEffectView) {
         val parent = status.parent as? android.view.ViewGroup ?: return
         parent.findViewWithTag<View>("ocr_actions")?.let { parent.removeView(it) }
