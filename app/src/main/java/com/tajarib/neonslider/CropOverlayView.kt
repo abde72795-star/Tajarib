@@ -54,9 +54,10 @@ class CropOverlayView(context: Context, private val imageWidth: Int, private val
         super.onDraw(c)
         val r=contentRect()
         val f=RectF(r.left+crop.left*r.width(),r.top+crop.top*r.height(),r.left+crop.right*r.width(),r.top+crop.bottom*r.height())
-        c.drawRect(r,shade)
-        val clear=Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode=android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) }
-        c.drawRect(f,clear); clear.xfermode=null
+        c.drawRect(r.left,r.top,r.right,f.top,shade)
+        c.drawRect(r.left,f.bottom,r.right,r.bottom,shade)
+        c.drawRect(r.left,f.top,f.left,f.bottom,shade)
+        c.drawRect(f.right,f.top,r.right,f.bottom,shade)
         c.drawRect(f,border)
         val thirdX=f.width()/3f; val thirdY=f.height()/3f
         for(i in 1..2){c.drawLine(f.left+thirdX*i,f.top,f.left+thirdX*i,f.bottom,border);c.drawLine(f.left,f.top+thirdY*i,f.right,f.top+thirdY*i,border)}
