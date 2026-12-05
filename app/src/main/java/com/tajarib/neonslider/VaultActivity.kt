@@ -285,7 +285,10 @@ class VaultActivity : Activity() {
                 }
                 val detector=android.view.ScaleGestureDetector(this,object:android.view.ScaleGestureDetector.SimpleOnScaleGestureListener(){
                     override fun onScale(d:android.view.ScaleGestureDetector):Boolean{
-                        matrix.postScale(d.scaleFactor,d.scaleFactor,d.focusX,d.focusY)
+                        val values=FloatArray(9);matrix.getValues(values)
+                        val current=values[Matrix.MSCALE_X].coerceAtLeast(baseScale)
+                        val factor=(current*d.scaleFactor).coerceIn(baseScale,baseScale*8f)/current
+                        matrix.postScale(factor,factor,d.focusX,d.focusY)
                         image.imageMatrix=matrix;return true
                     }
                 })
@@ -298,7 +301,7 @@ class VaultActivity : Activity() {
                             if(event.pointerCount>=2){
                                 val cx=(event.getX(0)+event.getX(1))/2f;val cy=(event.getY(0)+event.getY(1))/2f
                                 val span=kotlin.math.hypot(event.getX(0)-event.getX(1),event.getY(0)-event.getY(1))
-                                if(previousSpan>0f && !detector.isInProgress){matrix.postTranslate(cx-previousX,cy-previousY);image.imageMatrix=matrix}
+                                if(previousSpan>0f){matrix.postTranslate(cx-previousX,cy-previousY);image.imageMatrix=matrix}
                                 previousX=cx;previousY=cy;previousSpan=span
                             }else if(event.pointerCount==1){
                                 val values=FloatArray(9);matrix.getValues(values)
@@ -311,17 +314,24 @@ class VaultActivity : Activity() {
                     };true
                 }
                 root.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
+                fun resetGalleryMatrix() {
+                    image.scaleType=ImageView.ScaleType.MATRIX
+                    image.post {
+                        baseScale=minOf(image.width.toFloat()/shown.width,image.height.toFloat()/shown.height)
+                        matrix.setScale(baseScale,baseScale)
+                        matrix.postTranslate((image.width-shown.width*baseScale)/2f,(image.height-shown.height*baseScale)/2f)
+                        image.imageMatrix=matrix
+                    }
+                }
                 val tools = LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
                 tools.addView(Button(this).apply { text="تدوير ↻"; setOnClickListener {
                     val transformed=Bitmap.createBitmap(shown,0,0,shown.width,shown.height,Matrix().apply { postRotate(90f) },true)
                     if(shown!==bitmap) shown.recycle()
-                    shown=transformed;image.setImageBitmap(shown);image.scaleType=ImageView.ScaleType.FIT_CENTER
-                    matrix.reset();baseScale=1f
+                    shown=transformed;image.setImageBitmap(shown);resetGalleryMatrix()
                 } })
                 tools.addView(Button(this).apply { text="قص"; setOnClickListener { showCropEditor(shown) { cropped ->
                     if(shown!==bitmap) shown.recycle()
-                    shown=cropped;image.setImageBitmap(shown);image.scaleType=ImageView.ScaleType.FIT_CENTER
-                    matrix.reset();baseScale=1f
+                    shown=cropped;image.setImageBitmap(shown);resetGalleryMatrix()
                 } } })
                 tools.addView(Button(this).apply { text="حفظ التعديل"; setOnClickListener {
                     runCatching {
