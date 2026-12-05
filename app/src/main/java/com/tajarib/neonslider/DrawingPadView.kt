@@ -11,7 +11,7 @@ class DrawingPadView(context: Context) : View(context) {
     enum class Brush { PEN, PENCIL, MARKER, SOFT, ERASER, ERASER_SOFT, ERASER_BLOCK }
     enum class Paper { BLANK, GRID, DOTS, LINES }
     private data class Stroke(val path: Path, val color: Int, val width: Float, val brush: Brush)
-    private data class NoteText(val value: String, val x: Float, val y: Float, val color: Int, val size: Float, val fontStyle: Int)
+    private data class NoteText(val value: String, var x: Float, var y: Float, val color: Int, var size: Float, val fontStyle: Int)
     private val strokes = mutableListOf<Stroke>()
     private val texts = mutableListOf<NoteText>()
     private var activePath: Path? = null
@@ -36,11 +36,18 @@ class DrawingPadView(context: Context) : View(context) {
     private var twoFingerY = 0f
     private var movedDuringGesture = false
     private var scaling = false
+    private var selectedTextIndex = -1
+    private var lastTextX = 0f
+    private var lastTextY = 0f
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean { scaling = true; pendingTwoFingerUndo = false; return true }
         override fun onScale(detector: ScaleGestureDetector): Boolean {
+            if(selectedTextIndex in texts.indices) {
+                texts[selectedTextIndex].size=(texts[selectedTextIndex].size*detector.scaleFactor).coerceIn(10f,120f)
+                invalidate();return true
+            }
             val old = scale
-            scale = (scale * detector.scaleFactor).coerceIn(0.5f, 6f)
+            scale = (scale * detector.scaleFactor).coerceIn(0.35f, 8f)
             val ratio = scale / old
             panX = detector.focusX - width / 2f - (detector.focusX - panX - width / 2f) * ratio
             panY = detector.focusY - height / 2f - (detector.focusY - panY - height / 2f) * ratio
@@ -57,7 +64,7 @@ class DrawingPadView(context: Context) : View(context) {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; isDither = true
     }
 
-    init { setLayerType(LAYER_TYPE_SOFTWARE, null); setBackgroundColor(Color.WHITE); isFocusable = true }
+    init { setLayerType(LAYER_TYPE_SOFTWARE, null); setBackgroundColor(Color.rgb(218,216,222)); isFocusable = true }
     fun undo() {
         if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex)
         else if (texts.isNotEmpty()) texts.removeAt(texts.lastIndex)
@@ -86,12 +93,21 @@ class DrawingPadView(context: Context) : View(context) {
         activePath?.let { drawStroke(canvas, Stroke(it, activeColor, brushWidth, activeBrush)) }
         canvas.restoreToCount(layer)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
-        texts.forEach { item -> textPaint.color = item.color; textPaint.textSize = item.size; textPaint.typeface = Typeface.create("sans-serif", item.fontStyle); canvas.drawText(item.value, item.x, item.y, textPaint) }
+        texts.forEachIndexed { index,item ->
+            textPaint.color = item.color; textPaint.textSize = item.size; textPaint.typeface = Typeface.create("sans-serif", item.fontStyle)
+            canvas.drawText(item.value, item.x, item.y, textPaint)
+            if(index==selectedTextIndex) {
+                val bounds=android.graphics.Rect();textPaint.getTextBounds(item.value,0,item.value.length,bounds)
+                val outline=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.rgb(75,180,174);style=Paint.Style.STROKE;strokeWidth=2f }
+                canvas.drawRoundRect(item.x-6,item.y-bounds.height()-6,item.x+textPaint.measureText(item.value)+6,item.y+7,8f,8f,outline)
+            }
+        }
         canvas.restoreToCount(save)
     }
 
     private fun drawPaper(canvas: Canvas) {
-        canvas.drawColor(Color.WHITE)
+        val pagePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.WHITE }
+        canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),pagePaint)
         val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(237,218,230); strokeWidth = 1f }
         when (paper) {
             Paper.BLANK -> Unit
@@ -123,8 +139,10 @@ class DrawingPadView(context: Context) : View(context) {
                 pendingTwoFingerUndo = false; movedDuringGesture = false; scaling = false
                 smoothX = event.x; smoothY = event.y
                 val point = toDocument(event.x, event.y)
+                selectedTextIndex = hitText(point.first,point.second)
+                lastTextX=point.first;lastTextY=point.second
                 lastX = point.first; lastY = point.second
-                activePath = Path().apply { moveTo(lastX, lastY) }
+                activePath = if(selectedTextIndex<0) Path().apply { moveTo(lastX, lastY) } else null
                 invalidate(); return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -136,7 +154,7 @@ class DrawingPadView(context: Context) : View(context) {
                     twoFingerY = (event.getY(0) + event.getY(1)) / 2f
                     lastCentroidX = twoFingerX
                     lastCentroidY = twoFingerY
-                    twoFingerStartDistance = abs(event.getX(0) - event.getX(1))
+                    twoFingerStartDistance = kotlin.math.hypot(event.getX(0)-event.getX(1),event.getY(0)-event.getY(1))
                     activePath = null
                 }
                 return true
@@ -145,18 +163,27 @@ class DrawingPadView(context: Context) : View(context) {
                 if (event.pointerCount >= 2) {
                     val cx = (event.getX(0) + event.getX(1)) / 2f
                     val cy = (event.getY(0) + event.getY(1)) / 2f
-                    if (abs(cx-twoFingerX) + abs(cy-twoFingerY) > 12f ||
-                        abs(abs(event.getX(0)-event.getX(1))-twoFingerStartDistance) > 12f || scaleDetector.isInProgress) {
+                    val span=kotlin.math.hypot(event.getX(0)-event.getX(1),event.getY(0)-event.getY(1))
+                    val threshold=dp(28f)
+                    if (abs(cx-twoFingerX) + abs(cy-twoFingerY) > threshold ||
+                        abs(span-twoFingerStartDistance) > threshold || scaleDetector.isInProgress) {
                         twoFingerMoved = true
                         pendingTwoFingerUndo = false
                     }
-                    if (!scaleDetector.isInProgress) {
+                    if (!scaleDetector.isInProgress && selectedTextIndex<0) {
                         panX += cx - lastCentroidX
                         panY += cy - lastCentroidY
                     }
                     lastCentroidX = cx; lastCentroidY = cy
                     invalidate()
                     return true
+                }
+                if (selectedTextIndex in texts.indices) {
+                    val point=toDocument(event.x,event.y)
+                    val item=texts[selectedTextIndex]
+                    item.x+=point.first-lastTextX;item.y+=point.second-lastTextY
+                    lastTextX=point.first;lastTextY=point.second
+                    invalidate();return true
                 }
                 if (activePath == null) return true
                 smoothX += (event.x - smoothX) * .72f
@@ -170,7 +197,7 @@ class DrawingPadView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 if (pendingTwoFingerUndo && !twoFingerMoved &&
-                    event.eventTime - twoFingerStart < 350 && !scaleDetector.isInProgress) undo()
+                    event.eventTime - twoFingerStart < 500 && !scaleDetector.isInProgress) undo()
                 pendingTwoFingerUndo = false
                 twoFingerMoved = false
                 return true
@@ -182,6 +209,18 @@ class DrawingPadView(context: Context) : View(context) {
             MotionEvent.ACTION_CANCEL -> { activePath = null; pendingTwoFingerUndo = false; invalidate(); return true }
         }
         return true
+    }
+
+    private fun dp(value:Float)=value*resources.displayMetrics.density
+
+    private fun hitText(x:Float,y:Float):Int {
+        val p=Paint(Paint.ANTI_ALIAS_FLAG)
+        for(i in texts.indices.reversed()) {
+            val item=texts[i];p.textSize=item.size;p.typeface=Typeface.create("sans-serif",item.fontStyle)
+            val bounds=android.graphics.Rect();p.getTextBounds(item.value,0,item.value.length,bounds)
+            if(x in (item.x-12f)..(item.x+p.measureText(item.value)+12f) && y in (item.y-bounds.height()-12f)..(item.y+12f)) return i
+        }
+        return -1
     }
 
     private fun toDocument(x: Float, y: Float): Pair<Float, Float> =
