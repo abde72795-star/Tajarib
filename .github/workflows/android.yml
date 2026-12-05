@@ -5,6 +5,10 @@ on:
     branches: [ main, study-assistant ]
   workflow_dispatch:
 
+concurrency:
+  group: tajarib-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -36,7 +40,7 @@ jobs:
             curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/${lang}.traineddata" -o "app/src/main/assets/tessdata/${lang}.traineddata"
           done
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon --max-workers=2 assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
