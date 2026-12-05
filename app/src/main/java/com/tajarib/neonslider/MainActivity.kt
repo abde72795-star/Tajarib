@@ -382,13 +382,13 @@ class MainActivity : Activity() {
                 setImageBitmap(BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }))
             }
         }
-        lateinit var ocrStatus: TextView
+        var ocrStatusForZoom: TextView? = null
         val imageFrame = FrameLayout(this)
         activeImageFrame = imageFrame
         imageFrame.addView(image, FrameLayout.LayoutParams(-1, -1))
         val scanEffect = ScanEffectView(this)
         imageFrame.addView(scanEffect, FrameLayout.LayoutParams(-1, -1))
-        val zoomScan = button("⌕  إعادة فحص بعد تقريب الصورة") { scanZoomRegion(image, ocrStatus) }.apply {
+        val zoomScan = button("⌕  إعادة فحص بعد تقريب الصورة") { ocrStatusForZoom?.let { scanZoomRegion(image, it) } ?: toast("انتظري تجهيز الصفحة.") }.apply {
             visibility = View.GONE
             elevation = dp(14).toFloat()
         }
@@ -415,11 +415,12 @@ class MainActivity : Activity() {
             true
         }
         col.addView(imageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
-        ocrStatus = label("يجري فحص النصوص تلقائيًا…", 12f, muted).apply {
+        val ocrStatus = label("يجري فحص النصوص تلقائيًا…", 12f, muted).apply {
             gravity = Gravity.CENTER
             setPadding(dp(6), dp(8), dp(6), dp(4))
             isClickable = true
         }
+        ocrStatusForZoom = ocrStatus
         col.addView(ocrStatus)
         if (isPdf) {
             pdfPageImage = image
