@@ -286,7 +286,7 @@ class MainActivity : Activity() {
             })
         }
         val search=EditText(this).apply {
-            hint="ابحثي في هذه الشبكة…"; singleLine=true; textSize=14f
+            hint="ابحثي في هذه الشبكة…"; setSingleLine(true); textSize=14f
             setPadding(dp(16),dp(10),dp(16),dp(10)); background=shape(cardColor,22)
             addTextChangedListener(object:android.text.TextWatcher {
                 override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
