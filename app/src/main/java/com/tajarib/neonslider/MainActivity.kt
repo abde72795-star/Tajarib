@@ -541,28 +541,60 @@ class MainActivity : Activity() {
         c.addView(spaced(button("＋  ملاحظة جديدة") { editNote(null) }, 10))
         val items = db.notes()
         if (items.isEmpty()) c.addView(spaced(label("احتفظي بأفكارك وملخصاتك هنا 🌷", 14f, muted), 20))
+        val grid = android.widget.GridLayout(this).apply { columnCount = 2; useDefaultMargins = true }
         items.forEach { note ->
-            c.addView(spaced(button("📖  ${note.title}") { editNote(note) }, 9))
-            c.addView(spaced(label(note.body, 13f, muted), 2))
-            c.addView(spaced(button("حذف الملاحظة") {
-                AlertDialog.Builder(this).setMessage("حذف هذه الملاحظة؟").setNegativeButton("إلغاء", null)
-                    .setPositiveButton("حذف") { _, _ -> db.deleteNote(note.id); notes() }.show()
-            }, 4))
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.WHITE); cornerRadius = dp(20).toFloat()
+                    setStroke(dp(1), Color.rgb(238, 203, 225))
+                }
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                isClickable = true; isFocusable = true
+                setOnClickListener { editNote(note) }
+            }
+            card.addView(label(note.title.ifBlank { note.body.lineSequence().firstOrNull().orEmpty().take(30) }, 15f, ink, true))
+            card.addView(label(note.body, 12f, muted).apply { maxLines = 5; setPadding(0, dp(7), 0, 0) })
+            card.addView(button("⋯") {
+                AlertDialog.Builder(this).setItems(arrayOf("تعديل", "حذف")) { _, which ->
+                    if (which == 0) editNote(note) else {
+                        AlertDialog.Builder(this).setMessage("حذف هذه الملاحظة؟")
+                            .setNegativeButton("إلغاء", null)
+                            .setPositiveButton("حذف") { _, _ -> db.deleteNote(note.id); notes() }.show()
+                    }
+                }.show()
+            })
+            grid.addView(card, android.widget.GridLayout.LayoutParams().apply {
+                width = 0; height = dp(170)
+                columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+                setMargins(dp(4), dp(5), dp(4), dp(5))
+            })
         }
+        c.addView(spaced(grid, 10))
         setContentView(root)
     }
 
     private fun editNote(note: StudyNote?) {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), 0) }
         val title = EditText(this).apply { hint = "عنوان الملاحظة"; setSingleLine(true); setText(note?.title ?: "") }
-        val body = EditText(this).apply { hint = "اكتبي ملاحظتك أو ملخصك هنا"; minLines = 5; gravity = Gravity.TOP; setText(note?.body ?: "") }
-        box.addView(title); box.addView(body)
+        val body = EditText(this).apply { hint = "اكتبي ملاحظتك هنا"; minLines = 7; gravity = Gravity.TOP; setText(note?.body ?: "") }
+        val prefix = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("نص عادي", "• نقطة", "○ دائرة", "□ مربع", "✦ نجمة", "— بداية سطر"))
+        }
+        box.addView(label("عنوان الملاحظة", 12f, muted)); box.addView(title)
+        box.addView(label("شكل بداية السطر", 12f, muted)); box.addView(prefix)
+        box.addView(body)
         AlertDialog.Builder(this).setTitle(if (note == null) "ملاحظة جديدة" else "تعديل الملاحظة").setView(box)
             .setNegativeButton("إلغاء", null).setPositiveButton("حفظ") { _, _ ->
                 val heading = title.text.toString().trim()
-                val content = body.text.toString().trim()
+                var content = body.text.toString().trim()
+                val marker = listOf("", "• ", "○ ", "□ ", "✦ ", "— ")[prefix.selectedItemPosition]
+                if (marker.isNotEmpty()) content = content.lines().joinToString("\n") { line ->
+                    if (line.isBlank() || line.startsWith(marker)) line else marker + line
+                }
                 if (heading.isNotEmpty() || content.isNotEmpty()) {
-                    db.saveNote(note?.id, heading.ifBlank { "ملاحظة بدون عنوان" }, content)
+                    db.saveNote(note?.id, heading.ifBlank { content.lineSequence().firstOrNull()?.take(36) ?: "ملاحظة" }, content)
                     notes()
                 } else toast("اكتبي شيئًا قبل الحفظ.")
             }.show()
