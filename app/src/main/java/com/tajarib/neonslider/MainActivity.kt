@@ -157,13 +157,13 @@ class MainActivity : Activity() {
         content.addView(label(title, 24f, ink, true).apply { setPadding(0, 0, 0, dp(12)) })
         scroll.addView(content); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val recycleRow = LinearLayout(this).apply { gravity = Gravity.END; setPadding(dp(10), dp(3), dp(14), dp(5)) }
-        val recycle = button("♻") { trash() }.apply {
-            textSize = 21f; contentDescription = "سلة المحذوفات · اضغطي مطولًا ثلاث ثوانٍ"
-            var armed = false
-            val open = Runnable { armed = true; trash() }
+        val recycle = TextView(this).apply {
+            text = "♻"; textSize = 21f; gravity=Gravity.CENTER; setTextColor(ink)
+            background=shape(cardColor,22); contentDescription = "سلة المحذوفات · اضغطي مطولًا ثلاث ثوانٍ"
+            val open = Runnable { trash() }
             setOnTouchListener { v, event ->
                 when (event.action) {
-                    android.view.MotionEvent.ACTION_DOWN -> { armed = false; v.postDelayed(open, 3000); true }
+                    android.view.MotionEvent.ACTION_DOWN -> { v.postDelayed(open, 3000); true }
                     android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { v.removeCallbacks(open); true }
                     else -> true
                 }
