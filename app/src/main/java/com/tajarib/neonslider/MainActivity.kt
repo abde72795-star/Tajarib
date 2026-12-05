@@ -154,7 +154,23 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
         val scroll = ScrollView(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(17), dp(18), dp(28)) }
-        content.addView(label(title, 24f, ink, true).apply { setPadding(0, 0, 0, dp(12)) })
+        val headerIcon=when {
+            title.contains("مكتبتي") -> R.drawable.ic_fluffy_gallery
+            title.contains("واجباتي") -> R.drawable.ic_fluffy_calendar
+            title.contains("ملاحظاتي") -> R.drawable.ic_fluffy_note
+            title.contains("بطاقات") -> R.drawable.ic_fluffy_cards
+            title.contains("التقويم") -> R.drawable.ic_fluffy_calendar
+            title.contains("جدولي") -> R.drawable.ic_fluffy_book
+            title.contains("الرسم") -> R.drawable.ic_fluffy_draw
+            title.contains("سلة") -> R.drawable.ic_fluffy_trash
+            else -> 0
+        }
+        if(headerIcon!=0) {
+            val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(0,0,0,dp(12)) }
+            header.addView(ImageView(this).apply { setImageResource(headerIcon);scaleType=ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(48),dp(48)))
+            header.addView(label(title,22f,ink,true).apply { setPadding(dp(10),0,0,0) })
+            content.addView(header)
+        } else content.addView(label(title, 24f, ink, true).apply { setPadding(0, 0, 0, dp(12)) })
         scroll.addView(content); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val recycleRow = LinearLayout(this).apply { gravity = Gravity.END; setPadding(dp(10), dp(3), dp(14), dp(5)) }
         val recycle = TextView(this).apply {
