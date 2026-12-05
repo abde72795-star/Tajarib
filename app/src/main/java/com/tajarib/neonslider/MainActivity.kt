@@ -557,19 +557,32 @@ class MainActivity : Activity() {
         c.addView(spaced(button("＋  إضافة واجب") { addTask() }, 10))
         val items = db.tasks()
         if (items.isEmpty()) c.addView(spaced(label("لا توجد واجبات بعد. أضيفي أول مهمة عندما تحتاجين إليها.", 14f, muted), 20))
+        val grid = android.widget.GridLayout(this).apply { columnCount = 2; useDefaultMargins = true }
         items.forEach { task ->
             val due = DateFormat.getDateInstance(DateFormat.MEDIUM).format(task.dueAt)
-            c.addView(spaced(label((if (task.isDone) "✓  " else "○  ") + task.title, 16f, ink, true), 16))
-            val details = (if (task.subject.isBlank()) "" else task.subject + " · ") + "التسليم: " + due
-            c.addView(label(details, 12f, muted))
-            c.addView(spaced(button(if (task.isDone) "إلغاء الإكمال" else "تحديد كمكتمل") {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = shape(cardColor, 22)
+                elevation = dp(5).toFloat()
+                setPadding(dp(11), dp(12), dp(11), dp(10))
+            }
+            card.addView(label((if (task.isDone) "✓  " else "♡  ") + task.title, 15f, ink, true).apply { maxLines = 2 })
+            if (task.subject.isNotBlank()) card.addView(label(task.subject, 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+            card.addView(label("التسليم: $due", 11f, muted).apply { setPadding(0, dp(8), 0, dp(8)) })
+            card.addView(button(if (task.isDone) "إلغاء الإكمال" else "تم الإنجاز") {
                 db.setDone(task.id, !task.isDone); tasks()
-            }, 5))
-            c.addView(spaced(button("حذف المهمة") {
+            })
+            card.addView(button("حذف") {
                 AlertDialog.Builder(this).setMessage("حذف هذه المهمة؟").setNegativeButton("إلغاء", null)
                     .setPositiveButton("حذف") { _, _ -> db.deleteTask(task.id); tasks() }.show()
-            }, 5))
+            })
+            grid.addView(card, android.widget.GridLayout.LayoutParams().apply {
+                width = 0; height = dp(190)
+                columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+                setMargins(dp(4), dp(5), dp(4), dp(5))
+            })
         }
+        c.addView(spaced(grid, 10))
         setContentView(root)
     }
 
@@ -665,29 +678,39 @@ class MainActivity : Activity() {
     }
 
     private fun editNote(note: StudyNote?) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), 0) }
-        val title = EditText(this).apply { hint = "عنوان الملاحظة"; setSingleLine(true); setText(note?.title ?: "") }
-        val body = EditText(this).apply { hint = "اكتبي ملاحظتك هنا"; minLines = 7; gravity = Gravity.TOP; setText(note?.body ?: "") }
+        val (root, c) = screen(if (note == null) "ملاحظة جديدة 🌷" else "تعديل الملاحظة")
+        c.addView(button("‹  رجوع") { notes() })
+        val title = EditText(this).apply {
+            hint = "عنوان الملاحظة"; setSingleLine(true); setText(note?.title ?: "")
+        }
+        val body = EditText(this).apply {
+            hint = "اكتبي ملاحظتك هنا"; minLines = 12; gravity = Gravity.TOP
+            setText(note?.body ?: ""); textSize = 16f
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = shape(cardColor, 18)
+        }
         val prefix = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
                 listOf("نص عادي", "• نقطة", "○ دائرة", "□ مربع", "✦ نجمة", "— بداية سطر"))
         }
-        box.addView(label("عنوان الملاحظة", 12f, muted)); box.addView(title)
-        box.addView(label("شكل بداية السطر", 12f, muted)); box.addView(prefix)
-        box.addView(body)
-        AlertDialog.Builder(this).setTitle(if (note == null) "ملاحظة جديدة" else "تعديل الملاحظة").setView(box)
-            .setNegativeButton("إلغاء", null).setPositiveButton("حفظ") { _, _ ->
-                val heading = title.text.toString().trim()
-                var content = body.text.toString().trim()
-                val marker = listOf("", "• ", "○ ", "□ ", "✦ ", "— ")[prefix.selectedItemPosition]
-                if (marker.isNotEmpty()) content = content.lines().joinToString("\n") { line ->
-                    if (line.isBlank() || line.startsWith(marker)) line else marker + line
-                }
-                if (heading.isNotEmpty() || content.isNotEmpty()) {
-                    db.saveNote(note?.id, heading.ifBlank { content.lineSequence().firstOrNull()?.take(36) ?: "ملاحظة" }, content)
-                    notes()
-                } else toast("اكتبي شيئًا قبل الحفظ.")
-            }.show()
+        c.addView(spaced(label("عنوان الملاحظة", 13f, muted, true), 12))
+        c.addView(title)
+        c.addView(spaced(label("شكل بداية السطر", 13f, muted, true), 12))
+        c.addView(prefix)
+        c.addView(spaced(body, 12))
+        c.addView(spaced(button("حفظ الملاحظة") {
+            val heading = title.text.toString().trim()
+            var content = body.text.toString().trim()
+            val marker = listOf("", "• ", "○ ", "□ ", "✦ ", "— ")[prefix.selectedItemPosition]
+            if (marker.isNotEmpty()) content = content.lines().joinToString("\n") { line ->
+                if (line.isBlank() || line.startsWith(marker)) line else marker + line
+            }
+            if (heading.isNotEmpty() || content.isNotEmpty()) {
+                db.saveNote(note?.id, heading.ifBlank { content.lineSequence().firstOrNull()?.take(36) ?: "ملاحظة" }, content)
+                notes()
+            } else toast("اكتبي شيئًا قبل الحفظ.")
+        }, 12))
+        setContentView(root)
     }
 
     private val weekDays = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
