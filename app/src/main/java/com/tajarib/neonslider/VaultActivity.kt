@@ -146,8 +146,13 @@ class VaultActivity : Activity() {
         val thumb = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = rounded(if (dark) Color.rgb(28, 25, 31) else Color.rgb(255, 245, 250), 17f)
-            setImageBitmap(makeThumbnail(file, name))
+            setBackgroundColor(if (dark) Color.rgb(28,25,31) else Color.rgb(255,245,250))
+            tag = file.absolutePath
         }
+        Thread {
+            val bitmap = makeThumbnail(file, name)
+            runOnUiThread { if (thumb.tag == file.absolutePath && bitmap != null) thumb.setImageBitmap(bitmap) }
+        }.start()
         tile.addView(thumb, LinearLayout.LayoutParams(-1, dp(118)))
         val isVideo = name.substringAfterLast('.', "").lowercase() in listOf("mp4", "mkv", "webm", "3gp", "mov")
         tile.addView(text((if (isVideo) "▶  " else "♡  ") + name.take(22), 12f, ink, true).apply {
@@ -216,17 +221,102 @@ class VaultActivity : Activity() {
             if (mime.startsWith("video/")) {
                 val player = VideoView(this); video = player
                 root.addView(player, LinearLayout.LayoutParams(-1, 0, 1f))
+                val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12),dp(5),dp(12),dp(8)) }
+                val seek = SeekBar(this)
+                val clock = TextView(this).apply { setTextColor(Color.WHITE); gravity = Gravity.CENTER; text = "00:00 / 00:00" }
+                val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
+                val back = Button(this).apply { text = "−10 ث" }
+                val play = Button(this).apply { text = "إيقاف مؤقت" }
+                val forward = Button(this).apply { text = "+10 ث" }
+                actions.addView(back); actions.addView(play); actions.addView(forward)
+                controls.addView(clock); controls.addView(seek); controls.addView(actions)
+                root.addView(controls)
                 player.setVideoPath(temp.absolutePath)
-                player.setOnPreparedListener { it.isLooping = true; player.start() }
+                player.setOnPreparedListener { media ->
+                    media.isLooping = false
+                    seek.max = media.duration.coerceAtLeast(1)
+                    player.start()
+                    play.text = "إيقاف مؤقت"
+                    clock.text = "00:00 / " + formatTime(media.duration)
+                    seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
+                            if (fromUser) player.seekTo(value)
+                            clock.text = formatTime(if (fromUser) value else player.currentPosition) + " / " + formatTime(media.duration)
+                        }
+                        override fun onStartTrackingTouch(sb: SeekBar?) {}
+                        override fun onStopTrackingTouch(sb: SeekBar?) {}
+                    })
+                    val updater = object : Runnable {
+                        override fun run() {
+                            if (video === player && player.isPlaying) {
+                                if (!seek.isPressed) seek.progress = player.currentPosition
+                                clock.text = formatTime(player.currentPosition) + " / " + formatTime(media.duration)
+                            }
+                            if (video === player) seek.postDelayed(this, 400)
+                        }
+                    }
+                    seek.post(updater)
+                }
+                back.setOnClickListener { player.seekTo((player.currentPosition-10000).coerceAtLeast(0)) }
+                forward.setOnClickListener { player.seekTo((player.currentPosition+10000).coerceAtMost(player.duration)) }
+                play.setOnClickListener { if (player.isPlaying) { player.pause(); play.text="تشغيل" } else { player.start(); play.text="إيقاف مؤقت" } }
             } else {
-                root.addView(ImageView(this).apply {
-                    setImageBitmap(BitmapFactory.decodeFile(temp.absolutePath))
+                val bitmap = BitmapFactory.decodeFile(temp.absolutePath) ?: error("Image decode failed")
+                var shown = bitmap
+                val image = ImageView(this).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
-                }, LinearLayout.LayoutParams(-1, 0, 1f))
+                    setImageBitmap(shown)
+                    isClickable = true
+                }
+                var lastX = 0f; var lastY = 0f
+                val detector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                        val next = (image.scaleX * detector.scaleFactor).coerceIn(1f, 6f)
+                        image.scaleX = next; image.scaleY = next
+                        return true
+                    }
+                })
+                image.setOnTouchListener { v, event ->
+                    detector.onTouchEvent(event)
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> { lastX=event.x; lastY=event.y }
+                        android.view.MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1 && image.scaleX > 1f) {
+                            image.translationX += event.x-lastX; image.translationY += event.y-lastY
+                            lastX=event.x; lastY=event.y
+                        }
+                        android.view.MotionEvent.ACTION_UP -> v.performClick()
+                    }
+                    true
+                }
+                root.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
+                val tools = LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
+                tools.addView(Button(this).apply { text="تدوير ↻"; setOnClickListener { image.rotation=(image.rotation+90f)%360f } })
+                tools.addView(Button(this).apply { text="قص ✂"; setOnClickListener {
+                    val w=(shown.width*.82f).toInt().coerceAtLeast(1); val h=(shown.height*.82f).toInt().coerceAtLeast(1)
+                    val x=(shown.width-w)/2; val y=(shown.height-h)/2
+                    val cropped=Bitmap.createBitmap(shown,x,y,w,h)
+                    if (shown !== bitmap) shown.recycle()
+                    shown=cropped; image.setImageBitmap(shown); image.scaleX=1f; image.scaleY=1f; image.translationX=0f; image.translationY=0f
+                } })
+                tools.addView(Button(this).apply { text="حفظ التعديل"; setOnClickListener {
+                    runCatching {
+                        val out=File(cacheDir,"vault_edited_"+System.currentTimeMillis()+".jpg")
+                        FileOutputStream(out).use { shown.compress(Bitmap.CompressFormat.JPEG,94,it) }
+                        val newLocked=PrivateVault.encrypt(this@VaultActivity,out.inputStream(),name.substringBeforeLast('.', "image")+"_edited.jpg")
+                        out.delete()
+                        Toast.makeText(this@VaultActivity,"حُفظت نسخة معدلة داخل الخزنة.",Toast.LENGTH_SHORT).show()
+                    }.onFailure { Toast.makeText(this@VaultActivity,"تعذّر حفظ التعديل.",Toast.LENGTH_SHORT).show() }
+                } })
+                root.addView(tools)
             }
             showingPreview = true
             setContentView(root)
         }.onFailure { Toast.makeText(this, "تعذّر فتح الملف", Toast.LENGTH_LONG).show() }
+    }
+
+    private fun formatTime(ms: Int): String {
+        val total=(ms/1000).coerceAtLeast(0)
+        return "%02d:%02d".format(total/60,total%60)
     }
 
     private fun returnToGrid() {
