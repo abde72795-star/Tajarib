@@ -177,10 +177,15 @@ class MainActivity : Activity() {
     private fun home() {
         val (root, c) = screen("صباح الورد 🌷")
         val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
-        c.addView(button(if (appearance.getBoolean("dark", false)) "☀️  الوضع النهاري" else "🌙  الوضع الليلي") {
+        val themeButton = button(if (appearance.getBoolean("dark", false)) "☀" else "☾") {
             appearance.edit().putBoolean("dark", !appearance.getBoolean("dark", false)).apply()
             recreate()
-        }, 4))
+        }.apply {
+            textSize=22f; background=shape(cardColor,22); contentDescription="تبديل الوضع النهاري والليلي"
+        }
+        val themeRow=LinearLayout(this).apply { gravity=Gravity.END }
+        themeRow.addView(themeButton,LinearLayout.LayoutParams(dp(52),dp(44)))
+        c.addView(themeRow))
         c.addView(label("أنا هنا لأرتّب يومك وأساعدك ✨", 15f, muted))
         val welcome = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = shape(cardColor, 25)
