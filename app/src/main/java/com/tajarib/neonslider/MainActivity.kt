@@ -203,6 +203,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             currentScreenTitle == "document_viewer" -> library()
+            currentScreenTitle == "note_editor" -> notes()
             !atHome -> home()
             else -> super.onBackPressed()
         }
@@ -679,6 +680,7 @@ class MainActivity : Activity() {
 
     private fun editNote(note: StudyNote?) {
         val (root, c) = screen(if (note == null) "ملاحظة جديدة 🌷" else "تعديل الملاحظة")
+        currentScreenTitle = "note_editor"
         c.addView(button("‹  رجوع") { notes() })
         val title = EditText(this).apply {
             hint = "عنوان الملاحظة"; setSingleLine(true); setText(note?.title ?: "")
