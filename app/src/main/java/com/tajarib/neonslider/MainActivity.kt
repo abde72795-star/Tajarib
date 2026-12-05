@@ -350,7 +350,7 @@ class MainActivity : Activity() {
             tile.addView(label(if(doc.mimeType=="application/pdf") "📑" else "🖼️",30f,Color.rgb(75,180,174),true).apply { gravity=Gravity.CENTER })
             tile.addView(label(doc.title,13f,ink,true).apply { maxLines=2; gravity=Gravity.CENTER; setPadding(0,dp(6),0,dp(6)) })
             tile.addView(button("⋯ خيارات") {
-                AlertDialog.Builder(this).setItems(arrayOf("فتح", "نقل إلى سلة المحذوفات")) { _,which ->
+                AlertDialog.Builder(this@MainActivity).setItems(arrayOf("فتح", "نقل إلى سلة المحذوفات")) { _,which ->
                     if(which==0) viewer(doc) else { db.trash(doc.id); library() }
                 }.show()
             })
@@ -1062,18 +1062,18 @@ class MainActivity : Activity() {
                 orientation=LinearLayout.VERTICAL; background=shape(cardColor,22); elevation=dp(3).toFloat()
                 setPadding(dp(11),dp(12),dp(11),dp(10)); isClickable=true; isFocusable=true
                 setOnClickListener {
-                    AlertDialog.Builder(this).setTitle(item.front).setMessage(item.back)
+                    AlertDialog.Builder(this@MainActivity).setTitle(item.front).setMessage(item.back)
                         .setPositiveButton("إغلاق",null).setNeutralButton("تعديل") { _,_ -> editFlashcard(item) }.show()
                 }
             }
             tile.addView(label("🪄",24f,Color.rgb(75,180,174),true))
             tile.addView(label(item.front,14f,ink,true).apply { maxLines=3; setPadding(0,dp(6),0,dp(8)) })
             tile.addView(button("⋯") {
-                AlertDialog.Builder(this).setItems(arrayOf("عرض الإجابة","تعديل","حذف")) { _,which ->
+                AlertDialog.Builder(this@MainActivity).setItems(arrayOf("عرض الإجابة","تعديل","حذف")) { _,which ->
                     when(which) {
-                        0 -> AlertDialog.Builder(this).setTitle(item.front).setMessage(item.back).setPositiveButton("إغلاق",null).show()
+                        0 -> AlertDialog.Builder(this@MainActivity).setTitle(item.front).setMessage(item.back).setPositiveButton("إغلاق",null).show()
                         1 -> editFlashcard(item)
-                        2 -> AlertDialog.Builder(this).setMessage("حذف البطاقة؟").setNegativeButton("إلغاء",null).setPositiveButton("حذف") { _,_ -> db.deleteFlashcard(item.id); flashcards() }.show()
+                        2 -> AlertDialog.Builder(this@MainActivity).setMessage("حذف البطاقة؟").setNegativeButton("إلغاء",null).setPositiveButton("حذف") { _,_ -> db.deleteFlashcard(item.id); flashcards() }.show()
                     }
                 }.show()
             })
