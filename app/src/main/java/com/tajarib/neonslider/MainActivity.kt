@@ -154,11 +154,31 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(17), dp(18), dp(28)) }
         content.addView(label(title, 24f, ink, true).apply { setPadding(0, 0, 0, dp(12)) })
         scroll.addView(content); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val recycleRow = LinearLayout(this).apply { gravity = Gravity.END; setPadding(dp(10), dp(3), dp(14), dp(5)) }
+        val recycle = button("♻") { trash() }.apply {
+            textSize = 21f; contentDescription = "سلة المحذوفات · اضغطي مطولًا ثلاث ثوانٍ"
+            var armed = false
+            val open = Runnable { armed = true; trash() }
+            setOnTouchListener { v, event ->
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> { armed = false; v.postDelayed(open, 3000); true }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { v.removeCallbacks(open); true }
+                    else -> true
+                }
+            }
+        }
+        recycleRow.addView(recycle, LinearLayout.LayoutParams(dp(48), dp(42)))
+        root.addView(recycleRow)
         return root to content
     }
 
     private fun home() {
         val (root, c) = screen("صباح الورد 🌷")
+        val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
+        c.addView(button(if (appearance.getBoolean("dark", false)) "☀️  الوضع النهاري" else "🌙  الوضع الليلي") {
+            appearance.edit().putBoolean("dark", !appearance.getBoolean("dark", false)).apply()
+            recreate()
+        }, 4))
         c.addView(label("أنا هنا لأرتّب يومك وأساعدك ✨", 15f, muted))
         val welcome = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = shape(cardColor, 25)
@@ -189,11 +209,6 @@ class MainActivity : Activity() {
         c.addView(spaced(button("📅  التقويم والاختبارات") { calendar() }, 9))
         c.addView(spaced(button("📚  جدولي الدراسي") { timetable() }, 9))
         c.addView(spaced(button("🎨  مساحة الرسم") { drawing() }, 9))
-        c.addView(spaced(button(if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)) "☀️  المظهر النهاري" else "🌙  المظهر الليلي") {
-            val prefs = getSharedPreferences("appearance", MODE_PRIVATE)
-            prefs.edit().putBoolean("dark", !prefs.getBoolean("dark", false)).apply()
-            recreate()
-        }, 9))
         c.addView(spaced(button("🗑️  سلة المحذوفات") { trash() }, 9))
         c.addView(spaced(label("يمكنكِ استعادة ما تحذفينه خلال يومين. 💗", 12f, muted).apply { gravity = Gravity.CENTER }, 20))
         setContentView(root)
@@ -369,7 +384,7 @@ class MainActivity : Activity() {
             toast("انتظري انتهاء فحص النص أولًا.")
             return
         }
-        val providers = arrayOf("Google Translate · مجاني", "Bing Translator · مجاني", "MyMemory · مجاني")
+        val providers = arrayOf("Google Translate · مجاني", "DeepL · مجاني عبر الويب", "Microsoft Translator · مجاني")
         AlertDialog.Builder(this)
             .setTitle("اختاري محرك الترجمة")
             .setItems(providers) { _, which -> translateOverImage(sourceText, which) }
@@ -395,7 +410,7 @@ class MainActivity : Activity() {
             tag = "translation_overlay"
             elevation = dp(12).toFloat()
         }
-        overlay.addView(label("الترجمة · ${arrayOf("Google", "Bing", "MyMemory")[engine]}", 14f, Color.rgb(236,116,166), true))
+        overlay.addView(label("الترجمة · ${arrayOf("Google", "DeepL", "Microsoft")[engine]}", 14f, Color.rgb(236,116,166), true))
         val output = TextView(this).apply {
             text = "جارٍ ترجمة النص المستخرج…"
             textSize = 15f
