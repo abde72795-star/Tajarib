@@ -173,7 +173,7 @@ class DrawingPadView(context: Context) : View(context) {
                         twoFingerMoved = true
                         pendingTwoFingerUndo = false
                     }
-                    if (!scaleDetector.isInProgress && selectedTextIndex<0) {
+                    if (selectedTextIndex<0) {
                         panX += cx - lastCentroidX
                         panY += cy - lastCentroidY
                     }
