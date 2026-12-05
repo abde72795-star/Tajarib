@@ -87,7 +87,11 @@ class VaultActivity : Activity() {
             setPadding(dp(22), dp(20), dp(22), dp(18))
             background = rounded(card, 30f, if (dark) Color.rgb(100, 54, 83) else Color.rgb(246, 190, 220))
         }
-        panel.addView(text("🐰", 42f).apply { setPadding(0, 0, 0, dp(5)) })
+        panel.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_fluffy_bunny)
+            contentDescription="أرنب وردي لطيف"
+            scaleType=ImageView.ScaleType.FIT_CENTER
+        },LinearLayout.LayoutParams(dp(76),dp(76)))
         panel.addView(text("سؤال الأرنب", 21f, pink, true))
         panel.addView(text(questions[index], 18f, ink, true).apply { setPadding(0, dp(12), 0, dp(14)) })
         val input = EditText(this).apply {
@@ -175,7 +179,7 @@ class VaultActivity : Activity() {
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(styledButton("إخراج") { requestExport(file, name) }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(4) })
         actions.addView(styledButton("حذف") {
-            AlertDialog.Builder(this@VaultActivity).setMessage("حذف هذا العنصر نهائيًا؟")
+            AlertDialog.Builder(this@VaultActivity, if(dark) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setMessage("حذف هذا العنصر نهائيًا؟")
                 .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
                     PrivateVault.remove(file); screen()
                 }.show()
@@ -267,7 +271,7 @@ class VaultActivity : Activity() {
                     setOnClickListener {
                         val values=floatArrayOf(.5f,.75f,1f,1.25f,1.5f,2f)
                         val labels=arrayOf("0.5×","0.75×","1.0×","1.25×","1.5×","2.0×")
-                        AlertDialog.Builder(this@VaultActivity).setTitle("سرعة التشغيل").setItems(labels){_,which->
+                        AlertDialog.Builder(this@VaultActivity, if(dark) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("سرعة التشغيل").setItems(labels){_,which->
                             if(android.os.Build.VERSION.SDK_INT>=23) runCatching { activeMediaPlayer?.let { media -> media.setPlaybackParams(media.playbackParams.setSpeed(values[which])) } }
                             text="السرعة "+labels[which]
                         }.show()
