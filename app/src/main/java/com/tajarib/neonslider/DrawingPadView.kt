@@ -3,14 +3,17 @@ package com.tajarib.neonslider
 import android.content.Context
 import android.graphics.*
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
-import kotlin.math.hypot
+import kotlin.math.abs
 
 class DrawingPadView(context: Context) : View(context) {
     enum class Brush { PEN, PENCIL, MARKER, SOFT, ERASER }
     enum class Paper { BLANK, GRID, DOTS, LINES }
     private data class Stroke(val path: Path, val color: Int, val width: Float, val brush: Brush)
+    private data class NoteText(val value: String, val x: Float, val y: Float, val color: Int, val size: Float)
     private val strokes = mutableListOf<Stroke>()
+    private val texts = mutableListOf<NoteText>()
     private var activePath: Path? = null
     private var activeBrush = Brush.PEN
     private var activeColor = Color.rgb(91, 67, 91)
@@ -18,38 +21,62 @@ class DrawingPadView(context: Context) : View(context) {
     private var paper = Paper.BLANK
     private var lastX = 0f
     private var lastY = 0f
-    private var lastMidX = 0f
-    private var lastMidY = 0f
-    private var pointerCount = 0
-    private var undoGesture = false
-    private var stabilizedX = 0f
-    private var stabilizedY = 0f
+    private var smoothX = 0f
+    private var smoothY = 0f
+    private var scale = 1f
+    private var pendingTwoFingerUndo = false
+    private var twoFingerStart = 0L
+    private var twoFingerX = 0f
+    private var twoFingerY = 0f
+    private var movedDuringGesture = false
+    private var scaling = false
+    private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean { scaling = true; pendingTwoFingerUndo = false; return true }
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            scale = (scale * detector.scaleFactor).coerceIn(0.5f, 4f)
+            invalidate(); return true
+        }
+        override fun onScaleEnd(detector: ScaleGestureDetector) { post { scaling = false } }
+    })
     private val colors = intArrayOf(
         Color.rgb(91,67,91), Color.BLACK, Color.WHITE, Color.rgb(236,116,166),
         Color.rgb(55,174,169), Color.rgb(105,132,220), Color.rgb(255,174,91),
         Color.rgb(150,190,125), Color.rgb(170,130,210), Color.RED
     )
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-        isDither = true
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; isDither = true
     }
 
     init { setLayerType(LAYER_TYPE_SOFTWARE, null); setBackgroundColor(Color.WHITE); isFocusable = true }
-    fun undo() { if (strokes.isNotEmpty()) { strokes.removeAt(strokes.lastIndex); invalidate() } }
-    fun clear() { strokes.clear(); activePath = null; invalidate() }
-    fun setColor(color: Int) { activeColor = color; if (activeBrush == Brush.ERASER) activeBrush = Brush.PEN }
+    fun undo() {
+        if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex)
+        else if (texts.isNotEmpty()) texts.removeAt(texts.lastIndex)
+        invalidate()
+    }
+    fun clear() { strokes.clear(); texts.clear(); activePath = null; invalidate() }
+    fun setColor(color: Int) { activeColor = color; if (activeBrush == Brush.ERASER) activeBrush = Brush.PEN; invalidate() }
     fun availableColors() = colors.copyOf()
     fun setBrush(brush: Brush) { activeBrush = brush }
     fun setWidth(width: Float) { brushWidth = width.coerceIn(1.5f, 42f) }
     fun setPaper(value: Paper) { paper = value; invalidate() }
-    fun currentPaper() = paper
-    fun currentBrush() = activeBrush
+    fun zoomBy(factor: Float) { scale = (scale * factor).coerceIn(.5f, 4f); invalidate() }
+    fun addText(value: String, size: Float = 26f) {
+        if (value.isNotBlank()) { texts.add(NoteText(value, width / (2f * scale), height / (2f * scale), activeColor, size)); invalidate() }
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         drawPaper(canvas)
+        val save = canvas.save()
+        canvas.scale(scale, scale, width / 2f, height / 2f)
+        // CLEAR erases only the drawing layer, revealing the selected page beneath it.
+        val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
         strokes.forEach { drawStroke(canvas, it) }
         activePath?.let { drawStroke(canvas, Stroke(it, activeColor, brushWidth, activeBrush)) }
+        canvas.restoreToCount(layer)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
+        texts.forEach { item -> textPaint.color = item.color; textPaint.textSize = item.size; canvas.drawText(item.value, item.x, item.y, textPaint) }
+        canvas.restoreToCount(save)
     }
 
     private fun drawPaper(canvas: Canvas) {
@@ -77,45 +104,62 @@ class DrawingPadView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                pointerCount = 1; undoGesture = false
-                stabilizedX = event.x; stabilizedY = event.y
-                lastX = stabilizedX; lastY = stabilizedY
-                activePath = Path().apply { moveTo(lastX,lastY) }
+                pendingTwoFingerUndo = false; movedDuringGesture = false; scaling = false
+                smoothX = event.x; smoothY = event.y
+                val point = toDocument(event.x, event.y)
+                lastX = point.first; lastY = point.second
+                activePath = Path().apply { moveTo(lastX, lastY) }
                 invalidate(); return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                pointerCount = event.pointerCount
-                if (event.pointerCount >= 2 && !undoGesture) { undo(); activePath = null; undoGesture = true }
-                invalidate(); return true
+                if (event.pointerCount == 2) {
+                    pendingTwoFingerUndo = true; twoFingerStart = event.eventTime
+                    twoFingerX = event.getX(0); twoFingerY = event.getY(0)
+                    activePath = null
+                }
+                return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (event.pointerCount >= 2) return true
-                val x = event.x; val y = event.y
-                // Gentle real-time stabilization and quadratic interpolation keep finger strokes fluid.
-                stabilizedX += (x - stabilizedX) * .72f
-                stabilizedY += (y - stabilizedY) * .72f
-                val midX = (lastX + stabilizedX) / 2f
-                val midY = (lastY + stabilizedY) / 2f
-                activePath?.quadTo(lastX,lastY,midX,midY)
-                lastX = stabilizedX; lastY = stabilizedY
+                if (event.pointerCount >= 2) {
+                    if (abs(event.getX(0)-twoFingerX) + abs(event.getY(0)-twoFingerY) > 18f) movedDuringGesture = true
+                    if (scaleDetector.isInProgress) pendingTwoFingerUndo = false
+                    return true
+                }
+                if (activePath == null) return true
+                smoothX += (event.x - smoothX) * .72f
+                smoothY += (event.y - smoothY) * .72f
+                val point = toDocument(smoothX, smoothY)
+                val midX = (lastX + point.first) / 2f
+                val midY = (lastY + point.second) / 2f
+                activePath?.quadTo(lastX, lastY, midX, midY)
+                lastX = point.first; lastY = point.second
                 invalidate(); return true
             }
-            MotionEvent.ACTION_POINTER_UP -> { pointerCount = event.pointerCount - 1; return true }
-            MotionEvent.ACTION_UP -> {
-                if (!undoGesture) activePath?.let { strokes += Stroke(it, activeColor, brushWidth, activeBrush) }
-                activePath = null; pointerCount = 0; invalidate(); performClick(); return true
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (pendingTwoFingerUndo && event.eventTime - twoFingerStart < 320 && !movedDuringGesture && !scaling) undo()
+                pendingTwoFingerUndo = false
+                return true
             }
-            MotionEvent.ACTION_CANCEL -> { activePath = null; pointerCount = 0; invalidate(); return true }
+            MotionEvent.ACTION_UP -> {
+                if (!pendingTwoFingerUndo && !scaling) activePath?.let { strokes += Stroke(it, activeColor, brushWidth, activeBrush) }
+                activePath = null; pendingTwoFingerUndo = false; invalidate(); performClick(); return true
+            }
+            MotionEvent.ACTION_CANCEL -> { activePath = null; pendingTwoFingerUndo = false; invalidate(); return true }
         }
         return true
     }
+
+    private fun toDocument(x: Float, y: Float): Pair<Float, Float> =
+        Pair((x - width / 2f) / scale + width / 2f, (y - height / 2f) / scale + height / 2f)
+
     override fun performClick(): Boolean { super.performClick(); return true }
 
     fun exportBitmap(): Bitmap {
         check(width > 0 && height > 0) { "Drawing area is not ready" }
-        val bitmap = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         draw(Canvas(bitmap)); return bitmap
     }
 }
