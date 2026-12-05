@@ -1113,8 +1113,18 @@ class MainActivity : Activity() {
     private fun calendar() {
         val (root,c)=screen("التقويم والاختبارات")
         c.addView(button("‹ الرئيسية") { home() })
-        val tasks=db.tasks()
-        if(tasks.isEmpty()) c.addView(spaced(label("مواعيدك واختباراتك ستظهر هنا بشكل مرتب 💗",14f,muted),18))
+        val tasks=db.tasks().sortedBy { it.dueAt }
+        val pending=tasks.count { !it.isDone && it.dueAt>=System.currentTimeMillis() }
+        val completed=tasks.count { it.isDone }
+        val summary=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER;setPadding(0,dp(8),0,dp(12)) }
+        listOf(Triple(pending,"موعد قادم",Color.rgb(66,165,157)),Triple(completed,"مكتمل",Color.rgb(148,126,184))).forEach { (count,caption,tint) ->
+            val chip=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;background=shape(cardColor,18);setPadding(dp(10),dp(9),dp(10),dp(9)) }
+            chip.addView(label(count.toString(),21f,tint,true).apply { gravity=Gravity.CENTER })
+            chip.addView(label(caption,10f,muted,true).apply { gravity=Gravity.CENTER })
+            summary.addView(chip,LinearLayout.LayoutParams(0,dp(66),1f).apply { setMargins(dp(4),0,dp(4),0) })
+        }
+        c.addView(summary)
+        if(tasks.isEmpty()) c.addView(spaced(label("مواعيدك واختباراتك ستظهر هنا بشكل مرتب",14f,muted),18))
         tasks.groupBy { DateFormat.getDateInstance(DateFormat.FULL).format(it.dueAt) }.forEach { (day,items) ->
             val group=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; background=shape(cardColor,22); setPadding(dp(13),dp(12),dp(13),dp(10)) }
             group.addView(LinearLayout(this@MainActivity).apply {
