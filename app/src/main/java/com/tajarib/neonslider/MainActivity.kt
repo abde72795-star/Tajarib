@@ -747,11 +747,21 @@ class MainActivity : Activity() {
         addTool(row2, "كتابة نص") {
             val editor = EditText(this).apply { hint = "اكتبي النص هنا"; minLines = 2 }
             val size = android.widget.SeekBar(this).apply { max = 48; progress = 18 }
+            var fontStyle = 0
+            val font = Spinner(this).apply {
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                    arrayOf("خط عادي", "خط عريض", "خط مائل", "عريض ومائل"))
+                onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { fontStyle = position }
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                }
+            }
             val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), 0) }
             box.addView(editor); box.addView(label("حجم الخط", 12f, muted)); box.addView(size)
+            box.addView(label("شكل الخط", 12f, muted)); box.addView(font)
             AlertDialog.Builder(this).setTitle("إضافة كتابة")
                 .setView(box).setNegativeButton("إلغاء", null)
-                .setPositiveButton("إضافة") { _, _ -> pad.addText(editor.text.toString(), (size.progress + 14).toFloat()) }.show()
+                .setPositiveButton("إضافة") { _, _ -> pad.addText(editor.text.toString(), (size.progress + 14).toFloat(), fontStyle) }.show()
         }
         addTool(row2, "حفظ") {
             runCatching {
