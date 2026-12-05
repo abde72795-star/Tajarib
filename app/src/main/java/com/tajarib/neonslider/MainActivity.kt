@@ -53,6 +53,8 @@ class MainActivity : Activity() {
     private var ink = Color.rgb(91, 67, 91)
     private var muted = Color.rgb(145, 119, 143)
     private var atHome = false
+    private var activeImageFrame: FrameLayout? = null
+    private var translationRequest = 0
     private val cardColor get() = if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)) Color.rgb(15, 15, 18) else Color.WHITE
     private fun applyPalette() {
         val dark = getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)
@@ -296,6 +298,7 @@ class MainActivity : Activity() {
             }
         }
         val imageFrame = FrameLayout(this)
+        activeImageFrame = imageFrame
         imageFrame.addView(image, FrameLayout.LayoutParams(-1, -1))
         val scanEffect = ScanEffectView(this)
         imageFrame.addView(scanEffect, FrameLayout.LayoutParams(-1, -1))
@@ -344,19 +347,59 @@ class MainActivity : Activity() {
     }
 
     private fun chooseTranslation(doc: StudyDocument) {
-        val text = db.ocrText(doc.id)
-        if (text.isNullOrBlank()) {
+        val sourceText = db.ocrText(doc.id)?.trim().orEmpty()
+        if (sourceText.isBlank()) {
             toast("انتظري انتهاء فحص النص أولًا.")
             return
         }
-        val providers = arrayOf("Google Translate", "DeepL", "Microsoft Translator")
-        AlertDialog.Builder(this).setTitle("اختاري خدمة الترجمة")
-            .setItems(providers) { _, which ->
-                val intent = Intent(this, TranslationActivity::class.java)
-                    .putExtra(TranslationActivity.EXTRA_TEXT, text)
-                    .putExtra(TranslationActivity.EXTRA_PROVIDER, which)
-                startActivity(intent)
-            }.setNegativeButton("إلغاء", null).show()
+        val providers = arrayOf("Google Translate · مجاني", "MyMemory · مجاني", "Lingva · مجاني")
+        AlertDialog.Builder(this)
+            .setTitle("اختاري محرك الترجمة")
+            .setItems(providers) { _, which -> translateOverImage(sourceText, which) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun translateOverImage(sourceText: String, engine: Int) {
+        val frame = activeImageFrame
+        if (frame == null) { toast("افتحي الصورة أولًا."); return }
+        translationRequest++
+        val requestId = translationRequest
+        frame.findViewWithTag<View>("translation_overlay")?.let { frame.removeView(it) }
+        val overlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                val dark = getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)
+                setColor(if (dark) Color.argb(242, 18, 17, 22) else Color.argb(242, 255, 247, 251))
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.rgb(236, 116, 166))
+            }
+            tag = "translation_overlay"
+            elevation = dp(12).toFloat()
+        }
+        overlay.addView(label("الترجمة · ${arrayOf("Google", "MyMemory", "Lingva")[engine]}", 14f, Color.rgb(236,116,166), true))
+        val output = TextView(this).apply {
+            text = "جارٍ ترجمة النص المستخرج…"
+            textSize = 15f
+            setTextColor(if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)) Color.WHITE else Color.rgb(65,48,65))
+            gravity = Gravity.RIGHT
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            setPadding(0, dp(8), 0, 0)
+        }
+        overlay.addView(output)
+        overlay.addView(button("إخفاء الترجمة") { frame.removeView(overlay) })
+        frame.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            setMargins(dp(10), dp(10), dp(10), dp(10))
+        })
+        Thread {
+            val result = runCatching { FreeCloudTranslator.translate(sourceText, engine) }
+            runOnUiThread {
+                if (requestId != translationRequest || activeImageFrame !== frame || overlay.parent !== frame) return@runOnUiThread
+                result.onSuccess { output.text = it }
+                    .onFailure { output.text = "تعذّرت الترجمة الآن. تحققي من الإنترنت وحاولي مجددًا." }
+            }
+        }.start()
     }
 
     private fun parseScheduleCandidates(text: String): List<Triple<Int, String, Pair<Int, Int>>> {
