@@ -212,7 +212,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; background = shape(cardColor, 25)
             setPadding(dp(16), dp(15), dp(16), dp(15))
         }
-        welcome.addView(label("🧸  رفيقتك الدراسية", 19f, ink, true))
+        val mascotRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
+        mascotRow.addView(label("رفيقتك الدراسية",19f,ink,true),LinearLayout.LayoutParams(0,-2,1f))
+        mascotRow.addView(ImageView(this).apply { setImageResource(R.drawable.ic_fluffy_bunny);contentDescription="أرنب وردي كيوت" },LinearLayout.LayoutParams(dp(48),dp(48)))
+        mascotRow.addView(ImageView(this).apply { setImageResource(R.drawable.ic_fluffy_cat);contentDescription="قطة كيوت" },LinearLayout.LayoutParams(dp(48),dp(48)))
+        welcome.addView(mascotRow)
         welcome.addView(label("صورك وواجباتك محفوظة على هذا الهاتف.", 13f, muted).apply { setPadding(0, dp(7), 0, 0) })
         val bunny = label("🐰", 24f, ink, true).apply {
             gravity = Gravity.CENTER
@@ -397,7 +401,7 @@ class MainActivity : Activity() {
             tile.addView(preview,LinearLayout.LayoutParams(-1,dp(104)))
             tile.addView(label(doc.title,13f,ink,true).apply { maxLines=2; gravity=Gravity.CENTER; setPadding(0,dp(8),0,dp(6)) })
             tile.addView(button("⋯ خيارات") {
-                AlertDialog.Builder(this@MainActivity).setItems(arrayOf("فتح", "نقل إلى سلة المحذوفات")) { _,which ->
+                AlertDialog.Builder(this@MainActivity).setItems(arrayOf("فتح", "حذف")) { _,which ->
                     if(which==0) viewer(doc) else { db.trash(doc.id); library() }
                 }.show()
             })
@@ -480,7 +484,7 @@ class MainActivity : Activity() {
             col.addView(nav)
         }
         col.addView(spaced(button("🌐  ترجمة النص") { chooseTranslation(doc) }, 7))
-        col.addView(spaced(button("🗑️  نقل إلى سلة المحذوفات") { db.trash(doc.id); library() }, 10))
+        col.addView(spaced(button("⌫  حذف") { db.trash(doc.id); library() }, 10))
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         if (isPdf) showPdfPage(0)
