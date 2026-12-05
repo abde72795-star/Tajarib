@@ -380,28 +380,51 @@ class VaultActivity : Activity() {
         externalPickerInProgress = false
         if (resultCode != RESULT_OK) { if (!isFinishing) screen(); return }
         val uri = data?.data ?: return
-        try {
-            if (requestCode == 70) {
-                val name = displayName(uri) ?: ("media_" + System.currentTimeMillis())
-                val input = contentResolver.openInputStream(uri) ?: error("Cannot read selected item")
-                PrivateVault.encrypt(this, input, name)
-                val removed = removeOriginal(uri)
-                val message = if (removed) "تم نقل العنصر إلى المساحة." else "حُفظت نسخة مشفّرة، لكن تعذّر حذف الأصل من موقعه."
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                screen()
-            } else if (requestCode == 71) {
-                val file = exportFile ?: return
-                val temp = File(cacheDir, "vault_export_" + System.currentTimeMillis())
-                PrivateVault.decrypt(file, temp)
-                contentResolver.openOutputStream(uri)?.use { out -> temp.inputStream().use { it.copyTo(out) } } ?: error("Cannot export")
-                temp.delete(); exportFile = null
-                Toast.makeText(this, "تم إخراج نسخة إلى المكان المحدد.", Toast.LENGTH_LONG).show()
-                screen()
-            }
-        } catch (_: Exception) {
-            Toast.makeText(this, "تعذّر إكمال العملية.", Toast.LENGTH_LONG).show()
-            screen()
+        if (requestCode != 70 && requestCode != 71) return
+        val progress = Dialog(this)
+        val panel = LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(24),dp(20),dp(24),dp(20))
+            background=rounded(card,24f)
+            addView(ProgressBar(this@VaultActivity))
+            addView(text(if(requestCode==70) "جارٍ تشفير الملف ونقله…" else "جارٍ تجهيز النسخة…",14f).apply { setPadding(0,dp(12),0,0) })
         }
+        progress.setContentView(panel)
+        progress.setCancelable(false)
+        progress.show()
+        progress.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        progress.window?.setLayout((resources.displayMetrics.widthPixels*.82f).toInt(),WindowManager.LayoutParams.WRAP_CONTENT)
+        Thread {
+            val result = runCatching {
+                if (requestCode == 70) {
+                    val name = displayName(uri) ?: ("media_" + System.currentTimeMillis())
+                    val input = contentResolver.openInputStream(uri) ?: error("Cannot read selected item")
+                    PrivateVault.encrypt(this, input, name)
+                    removeOriginal(uri)
+                } else {
+                    val file = exportFile ?: error("No export file selected")
+                    val name = file.name.substringAfter("_").removeSuffix(".locked")
+                    val temp = File(cacheDir, "vault_export_" + System.currentTimeMillis())
+                    PrivateVault.decrypt(file, temp)
+                    contentResolver.openOutputStream(uri)?.use { out -> temp.inputStream().use { it.copyTo(out) } } ?: error("Cannot export")
+                    temp.delete()
+                    exportFile = null
+                    true
+                }
+            }
+            runOnUiThread {
+                progress.dismiss()
+                result.onSuccess { removed ->
+                    val message = if(requestCode==70) {
+                        if(removed) "تم تشفير الملف ونقله، وحُذف الأصل." else "حُفظت نسخة مشفّرة، لكن تعذّر حذف الأصل من موقعه."
+                    } else "تم إخراج نسخة إلى المكان المحدد."
+                    Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+                    screen()
+                }.onFailure {
+                    Toast.makeText(this,"تعذّر إكمال العملية.",Toast.LENGTH_LONG).show()
+                    screen()
+                }
+            }
+        }.start()
     }
 
     private fun removeOriginal(uri: Uri): Boolean {
