@@ -76,7 +76,14 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         }
         return result
     }
-    fun purge(id: Long) { writableDatabase.delete("documents", "id=? AND deleted_at IS NOT NULL", arrayOf(id.toString())) }
+    fun purge(id: Long) {
+        writableDatabase.beginTransaction()
+        try {
+            writableDatabase.delete("document_results", "document_id=?", arrayOf(id.toString()))
+            writableDatabase.delete("documents", "id=? AND deleted_at IS NOT NULL", arrayOf(id.toString()))
+            writableDatabase.setTransactionSuccessful()
+        } finally { writableDatabase.endTransaction() }
+    }
 
     fun addTask(title: String, subject: String, due: Long): Long {
         val v = ContentValues().apply { put("title", title); put("subject", subject); put("due_at", due); put("is_done", 0) }
