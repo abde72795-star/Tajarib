@@ -341,6 +341,43 @@ class VaultActivity : Activity() {
         }.onFailure { Toast.makeText(this, "تعذّر فتح الملف", Toast.LENGTH_LONG).show(); returnToGrid() }
     }
 
+    private fun showCropEditor(source: Bitmap, onApply: (Bitmap) -> Unit) {
+        val dialog=Dialog(this)
+        val root=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(12),dp(12),dp(12),dp(12))
+            setBackgroundColor(if(dark) Color.rgb(15,14,18) else Color.rgb(255,245,250))
+        }
+        root.addView(text("قص الصورة",19f,ink,true))
+        val stage=FrameLayout(this)
+        val image=ImageView(this).apply { setImageBitmap(source);scaleType=ImageView.ScaleType.FIT_CENTER }
+        stage.addView(image,FrameLayout.LayoutParams(-1,-1))
+        val crop=CropOverlayView(this,source.width,source.height)
+        stage.addView(crop,FrameLayout.LayoutParams(-1,-1))
+        root.addView(stage,LinearLayout.LayoutParams(-1,0,1f).apply { topMargin=dp(10);bottomMargin=dp(10) })
+        val ratios=LinearLayout(this).apply { gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL }
+        listOf("حر","1:1","4:3","16:9").forEachIndexed { index,label ->
+            ratios.addView(styledButton(label) { crop.setRatio(when(index){1->1f;2->4f/3f;3->16f/9f;else->0f}) },
+                LinearLayout.LayoutParams(0,dp(42),1f).apply { setMargins(dp(2),0,dp(2),0) })
+        }
+        root.addView(ratios)
+        val actions=LinearLayout(this).apply { gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL }
+        actions.addView(styledButton("إلغاء") { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(48),1f))
+        actions.addView(styledButton("اعتماد القص") {
+            runCatching {
+                val rect=crop.pixelCrop()
+                val result=Bitmap.createBitmap(source,rect.left,rect.top,rect.width(),rect.height())
+                onApply(result);dialog.dismiss()
+            }.onFailure { Toast.makeText(this,"تعذّر قص الصورة.",Toast.LENGTH_SHORT).show() }
+        },LinearLayout.LayoutParams(0,dp(48),1f))
+        root.addView(actions)
+        dialog.setContentView(root)
+        dialog.setCancelable(true)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels*.96f).toInt(),(resources.displayMetrics.heightPixels*.88f).toInt())
+    }
+
     private fun formatTime(ms: Int): String {
         val total=(ms/1000).coerceAtLeast(0)
         return "%02d:%02d".format(total/60,total%60)
