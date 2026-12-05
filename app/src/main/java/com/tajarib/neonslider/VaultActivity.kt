@@ -18,6 +18,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.*
 import java.io.File
+import java.security.MessageDigest
 import kotlin.math.max
 
 class VaultActivity : Activity() {
@@ -27,6 +28,7 @@ class VaultActivity : Activity() {
     private var reauthenticateOnReturn = false
     private var externalPickerInProgress = false
     private var showingPreview = false
+    private val entryDigest = byteArrayOf(0x11, 0x2d, 0x30, 0x7f, 0xe3, 0xd6.toByte(), 0x2b, 0xb2.toByte(), 0x0a, 0x8a.toByte(), 0xd0.toByte(), 0xd8.toByte(), 0x61, 0x4f, 0x29, 0xb5.toByte(), 0x60, 0x67, 0xda.toByte(), 0x2e, 0x05, 0x29, 0xa8.toByte(), 0xc5.toByte(), 0xb5.toByte(), 0x0c, 0x41, 0xda.toByte(), 0x29, 0x8b.toByte(), 0xbf.toByte(), 0x01)
     private val questions = arrayOf("كم ناتج 7 × 8؟", "ما نصف العدد 90؟", "كم ضلعًا للمثلث؟", "ما ناتج 12 + 15؟", "كم يساوي 9 × 6؟", "ما العدد الذي يلي 99؟")
     private val answers = arrayOf("56", "45", "3", "27", "54", "100")
     private val dark get() = getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)
@@ -61,6 +63,11 @@ class VaultActivity : Activity() {
     }
 
     // The visible screen never reveals or hints at the accepted phrase.
+    private fun acceptsEntry(value: String): Boolean {
+        val candidate = MessageDigest.getInstance("SHA-256").digest(value.trim().toByteArray(Charsets.UTF_8))
+        return MessageDigest.isEqual(candidate, entryDigest)
+    }
+
     private fun puzzle() {
         val index = (System.currentTimeMillis() % questions.size).toInt()
         val dialog = Dialog(this)
@@ -82,7 +89,7 @@ class VaultActivity : Activity() {
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         val cancel = styledButton("إغلاق") { dialog.dismiss(); finish() }
         val send = styledButton("متابعة") {
-            if (input.text.toString().trim() == "افتح يا سمسم") {
+            if (acceptsEntry(input.text.toString())) {
                 dialog.dismiss(); screen()
             } else {
                 Toast.makeText(this@VaultActivity, "إجابة المسألة: ${answers[index]} ✨", Toast.LENGTH_LONG).show()
