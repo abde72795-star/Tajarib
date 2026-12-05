@@ -651,7 +651,7 @@ class MainActivity : Activity() {
             actions.addView(button("× حذف نهائي") {
                 AlertDialog.Builder(this).setMessage("حذف هذا الملف نهائيًا الآن؟ لا يمكن استعادته بعد ذلك.")
                     .setNegativeButton("إلغاء",null)
-                    .setPositiveButton("حذف نهائي") { _,_ -> db.deleteDocumentPermanently(doc.id); trash() }.show()
+                    .setPositiveButton("حذف نهائي") { _,_ -> File(doc.path).delete(); db.purge(doc.id); trash() }.show()
             }, LinearLayout.LayoutParams(0,dp(44),1f).apply { marginStart=dp(4) })
             c.addView(spaced(actions,5))
             c.addView(spaced(label("يُحذف تلقائيًا بعد 48 ساعة، أو يمكنكِ حذفه الآن.", 11f, muted), 3))
