@@ -216,29 +216,45 @@ class MainActivity : Activity() {
         c.addView(spaced(label("مساحتي الدراسية", 20f, ink, true), 22))
         val menu=android.widget.GridLayout(this).apply { columnCount=2; useDefaultMargins=true }
         val destinations=listOf(
-            Triple("🖼️","مكتبتي · الصور", { library() }),
-            Triple("📝","واجباتي ومواعيدي", { tasks() }),
-            Triple("📒","ملاحظاتي", { notes() }),
-            Triple("🪄","بطاقات المراجعة", { flashcards() }),
-            Triple("📅","التقويم والاختبارات", { calendar() }),
-            Triple("📚","جدولي الدراسي", { timetable() }),
-            Triple("🎨","مساحة الرسم", { drawing() })
+            Triple(R.drawable.ic_fluffy_gallery,"مكتبتي · الصور المحفوظة") { library() },
+            Triple(R.drawable.ic_fluffy_calendar,"واجباتي ومواعيدي") { tasks() },
+            Triple(R.drawable.ic_fluffy_note,"ملاحظاتي") { notes() },
+            Triple(R.drawable.ic_fluffy_cards,"بطاقات المراجعة") { flashcards() },
+            Triple(R.drawable.ic_fluffy_calendar,"التقويم والاختبارات") { calendar() },
+            Triple(R.drawable.ic_fluffy_book,"جدولي الدراسي") { timetable() },
+            Triple(R.drawable.ic_fluffy_draw,"مساحة الرسم") { drawing() }
         )
         destinations.forEach { (icon,title,action) ->
             val tile=LinearLayout(this).apply {
                 orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
                 background=android.graphics.drawable.GradientDrawable().apply {
-                    setColor(cardColor); cornerRadius=dp(22).toFloat()
+                    setColor(cardColor); cornerRadius=dp(25).toFloat()
                     setStroke(dp(1),if(darkMode()) Color.rgb(84,65,90) else Color.rgb(123,210,202))
                 }
-                elevation=dp(3).toFloat(); setPadding(dp(8),dp(9),dp(8),dp(8))
+                elevation=dp(4).toFloat(); setPadding(dp(10),dp(12),dp(10),dp(10))
                 isClickable=true; isFocusable=true; setOnClickListener { action() }
+                setOnTouchListener { v,e ->
+                    if(e.actionMasked==android.view.MotionEvent.ACTION_DOWN) v.animate().scaleX(.96f).scaleY(.96f).setDuration(75).start()
+                    if(e.actionMasked==android.view.MotionEvent.ACTION_UP || e.actionMasked==android.view.MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+                    false
+                }
             }
-            tile.addView(label(icon,27f,Color.rgb(75,180,174),true).apply { gravity=Gravity.CENTER })
-            tile.addView(label(title,12f,ink,true).apply { gravity=Gravity.CENTER; setPadding(0,dp(5),0,0); maxLines=2 })
+            val iconFrame=FrameLayout(this).apply {
+                background=android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if(darkMode()) Color.rgb(36,27,39) else Color.rgb(231,249,247))
+                    cornerRadius=dp(22).toFloat()
+                }
+                elevation=dp(2).toFloat()
+                addView(ImageView(this@MainActivity).apply {
+                    setImageResource(icon); scaleType=ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(9),dp(9),dp(9),dp(9))
+                },FrameLayout.LayoutParams(dp(62),dp(62),Gravity.CENTER))
+            }
+            tile.addView(iconFrame,LinearLayout.LayoutParams(dp(78),dp(78)).apply { gravity=Gravity.CENTER })
+            tile.addView(label(title,13f,ink,true).apply { gravity=Gravity.CENTER; setPadding(0,dp(10),0,0); maxLines=2; textAlignment=View.TEXT_ALIGNMENT_CENTER })
             menu.addView(tile,android.widget.GridLayout.LayoutParams().apply {
-                width=0; height=dp(112); columnSpec=android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f)
-                setMargins(dp(4),dp(4),dp(4),dp(4))
+                width=0; height=dp(132); columnSpec=android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f)
+                setMargins(dp(5),dp(5),dp(5),dp(5))
             })
         }
         c.addView(menu)
@@ -330,7 +346,7 @@ class MainActivity : Activity() {
 
     private fun library() {
         closePdf()
-        val (root,c)=screen("مكتبتي · الصور المحفوظة 🧸")
+        val (root,c)=screen("مكتبتي · الصور المحفوظة")
         c.addView(button("‹ الرئيسية") { home() })
         c.addView(spaced(button("＋ إضافة صورة أو ملف") { gallery() },8))
         val docs=db.documents()
@@ -717,7 +733,7 @@ class MainActivity : Activity() {
     }
 
     private fun tasks() {
-        val (root, c) = screen("واجباتي ومواعيدي 📝")
+        val (root, c) = screen("واجباتي ومواعيدي")
         c.addView(button("‹  الرئيسية") { home() })
         c.addView(spaced(button("＋  إضافة واجب") { addTask() }, 10))
         val items = db.tasks()
@@ -804,7 +820,7 @@ class MainActivity : Activity() {
     }
 
     private fun notes() {
-        val (root, c) = screen("ملاحظاتي 📒")
+        val (root, c) = screen("ملاحظاتي")
         c.addView(button("‹  الرئيسية") { home() })
         c.addView(spaced(button("＋  ملاحظة جديدة") { editNote(null) }, 10))
         val items = db.notes()
@@ -995,7 +1011,7 @@ class MainActivity : Activity() {
     }
 
     private fun timetable() {
-        val (root, c) = screen("جدولي الدراسي 📚")
+        val (root, c) = screen("جدولي الدراسي")
         c.addView(button("‹  الرئيسية") { home() })
         c.addView(spaced(button("＋  إضافة حصة") { addScheduleEntry() }, 10))
         val entries = db.timetable()
@@ -1035,7 +1051,7 @@ class MainActivity : Activity() {
     }
 
     private fun calendar() {
-        val (root,c)=screen("التقويم والاختبارات 🌼")
+        val (root,c)=screen("التقويم والاختبارات")
         c.addView(button("‹ الرئيسية") { home() })
         val tasks=db.tasks()
         if(tasks.isEmpty()) c.addView(spaced(label("مواعيدك واختباراتك ستظهر هنا بشكل مرتب 💗",14f,muted),18))
@@ -1051,7 +1067,7 @@ class MainActivity : Activity() {
     }
 
     private fun flashcards() {
-        val (root,c)=screen("بطاقات المراجعة ✨")
+        val (root,c)=screen("بطاقات المراجعة")
         c.addView(button("‹ الرئيسية") { home() })
         c.addView(spaced(button("＋ بطاقة جديدة") { editFlashcard(null) },8))
         val cards=db.flashcards()
