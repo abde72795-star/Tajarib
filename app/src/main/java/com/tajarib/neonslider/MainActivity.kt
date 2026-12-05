@@ -363,6 +363,16 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) { if (requestCode == 51) cameraFile?.delete(); return }
         try {
+            if(requestCode==54) {
+                val uri=data?.data ?: return
+                val mime=contentResolver.getType(uri) ?: "image/jpeg"
+                if(!mime.startsWith("image/")) { toast("اختاري صورة للذكريات."); return }
+                val dir=File(filesDir,"memories").apply { mkdirs() }
+                val ext=when(mime.lowercase()) { "image/png"->"png";"image/webp"->"webp";else->"jpg" }
+                val dest=File(dir,"memory_"+System.currentTimeMillis()+"."+ext)
+                (contentResolver.openInputStream(uri) ?: error("Cannot read image")).use { input -> FileOutputStream(dest).use { input.copyTo(it) } }
+                memories();return
+            }
             val doc = when (requestCode) {
                 51 -> {
                     val file = cameraFile
@@ -407,6 +417,32 @@ class MainActivity : Activity() {
         val title = "ورقة " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(now)
         val id = db.addDocument(title, file.absolutePath, mime, now)
         return StudyDocument(id, title, file.absolutePath, mime, now)
+    }
+
+    private fun memories() {
+        val (root,c)=screen("ذكريات 💗")
+        c.addView(button("‹ الرئيسية") { home() })
+        c.addView(spaced(button("＋ إضافة صورة من الطفولة") {
+            val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE);type="image/*" }
+            startActivityForResult(intent,54)
+        },10))
+        val dir=File(filesDir,"memories").apply { mkdirs() }
+        val files=dir.listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg","jpeg","png","webp") }.orEmpty().sortedByDescending { it.lastModified() }
+        if(files.isEmpty()) c.addView(spaced(label("احتفظي هنا بصور طفولتك واللحظات الجميلة 🌷",14f,muted),18))
+        val grid=android.widget.GridLayout(this).apply { columnCount=2;useDefaultMargins=true }
+        files.forEach { file ->
+            val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;background=shape(cardColor,22);setPadding(dp(7),dp(7),dp(7),dp(7)) }
+            val image=ImageView(this).apply { scaleType=ImageView.ScaleType.CENTER_CROP;setImageBitmap(BitmapFactory.decodeFile(file.absolutePath));background=shape(cardColor,18) }
+            card.addView(image,LinearLayout.LayoutParams(-1,dp(150)))
+            card.addView(label("ذكرى جميلة ✨",12f,ink,true).apply { gravity=Gravity.CENTER })
+            card.setOnClickListener { viewer(register(file,"image/jpeg")) }
+            card.setOnLongClickListener {
+                AlertDialog.Builder(this).setMessage("حذف هذه الصورة من الذكريات؟").setNegativeButton("إلغاء",null)
+                    .setPositiveButton("حذف") { _,_ -> file.delete();memories() }.show();true
+            }
+            grid.addView(card,android.widget.GridLayout.LayoutParams().apply { width=0;height=dp(190);columnSpec=android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f);setMargins(dp(4),dp(4),dp(4),dp(4)) })
+        }
+        c.addView(spaced(grid,10));setContentView(root)
     }
 
     private fun library() {
