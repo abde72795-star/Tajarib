@@ -120,6 +120,7 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = shape(cardColor, 20)
             setPadding(dp(14), dp(10), dp(14), dp(10))
+            elevation = dp(3).toFloat()
             if (icon != 0) {
                 addView(ImageView(this@MainActivity).apply {
                     setImageResource(icon)
@@ -677,41 +678,66 @@ class MainActivity : Activity() {
     private val weekDays = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
 
     private fun drawing() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(10), dp(10), dp(10), dp(10)) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(9), dp(9), dp(9), dp(9)) }
         val pad = DrawingPadView(this)
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row1.addView(button("‹ رجوع") { home() }, LinearLayout.LayoutParams(0, -2, 1f))
-        row1.addView(button("↶ تراجع") { pad.undo() }, LinearLayout.LayoutParams(0, -2, 1f))
-        row1.addView(button("فرشاة") {
-            AlertDialog.Builder(this).setTitle("أداة الرسم")
-                .setItems(arrayOf("قلم ناعم", "قلم رصاص", "قلم تمييز", "فرشاة ضبابية", "ممحاة")) { _, which ->
+        fun toolbarRow() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(2)) }
+        fun addTool(row: LinearLayout, title: String, action: () -> Unit) {
+            row.addView(button(title, action), LinearLayout.LayoutParams(0, dp(46), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        }
+        val row1 = toolbarRow()
+        addTool(row1, "‹ رجوع") { home() }
+        addTool(row1, "↶ تراجع") { pad.undo() }
+        addTool(row1, "فرشاة") {
+            AlertDialog.Builder(this).setTitle("اختاري الفرشاة")
+                .setItems(arrayOf("قلم ناعم", "قلم رصاص", "قلم تمييز", "فرشاة ضبابية", "ممحاة حقيقية")) { _, which ->
                     pad.setBrush(DrawingPadView.Brush.values()[which])
                 }.show()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        row1.addView(button("ورقة") {
+        }
+        addTool(row1, "نوع الصفحة") {
             AlertDialog.Builder(this).setTitle("نوع الصفحة")
                 .setItems(arrayOf("بيضاء", "شبكة", "نقاط", "سطور")) { _, which ->
                     pad.setPaper(DrawingPadView.Paper.values()[which])
                 }.show()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row2.addView(button("ألوان") {
-            val colors = pad.availableColors()
-            AlertDialog.Builder(this).setTitle("اختاري اللون")
-                .setItems(arrayOf("موف", "أسود", "أبيض", "وردي", "فيروزي", "أزرق", "برتقالي", "أخضر", "بنفسجي", "أحمر")) { _, which ->
-                    pad.setColor(colors[which])
-                }.show()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        row2.addView(button("السماكة") {
+        }
+        val row2 = toolbarRow()
+        addTool(row2, "ألوان RGB") {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
+            val red = android.widget.SeekBar(this).apply { max = 255; progress = 236 }
+            val green = android.widget.SeekBar(this).apply { max = 255; progress = 116 }
+            val blue = android.widget.SeekBar(this).apply { max = 255; progress = 166 }
+            fun channel(name: String, seek: android.widget.SeekBar) {
+                box.addView(label(name, 13f, ink, true)); box.addView(seek)
+            }
+            channel("أحمر", red); channel("أخضر", green); channel("أزرق", blue)
+            val preview = View(this).apply { background = shape(Color.rgb(red.progress, green.progress, blue.progress), 14) }
+            box.addView(preview, LinearLayout.LayoutParams(-1, dp(34)))
+            val listener = object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: android.widget.SeekBar?, value: Int, fromUser: Boolean) {
+                    preview.setBackgroundColor(Color.rgb(red.progress, green.progress, blue.progress))
+                }
+                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            }
+            red.setOnSeekBarChangeListener(listener); green.setOnSeekBarChangeListener(listener); blue.setOnSeekBarChangeListener(listener)
+            AlertDialog.Builder(this).setTitle("مزج اللون").setView(box)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("اختيار") { _, _ -> pad.setColor(Color.rgb(red.progress, green.progress, blue.progress)) }.show()
+        }
+        addTool(row2, "سماكة") {
             val seek = android.widget.SeekBar(this).apply { max = 40; progress = 6 }
             AlertDialog.Builder(this).setTitle("سماكة الخط").setView(seek)
                 .setPositiveButton("تم") { _, _ -> pad.setWidth(seek.progress + 2f) }.show()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        row2.addView(button("مسح الكل") {
-            AlertDialog.Builder(this).setMessage("مسح كامل الصفحة؟").setNegativeButton("إلغاء", null)
-                .setPositiveButton("مسح") { _, _ -> pad.clear() }.show()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        row2.addView(button("حفظ") {
+        }
+        addTool(row2, "كتابة نص") {
+            val editor = EditText(this).apply { hint = "اكتبي النص هنا"; minLines = 2 }
+            val size = android.widget.SeekBar(this).apply { max = 48; progress = 18 }
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), 0) }
+            box.addView(editor); box.addView(label("حجم الخط", 12f, muted)); box.addView(size)
+            AlertDialog.Builder(this).setTitle("إضافة كتابة")
+                .setView(box).setNegativeButton("إلغاء", null)
+                .setPositiveButton("إضافة") { _, _ -> pad.addText(editor.text.toString(), (size.progress + 14).toFloat()) }.show()
+        }
+        addTool(row2, "حفظ") {
             runCatching {
                 val file = File(filesDir, "library/drawing_" + System.currentTimeMillis() + ".png")
                 file.parentFile?.mkdirs()
@@ -720,10 +746,17 @@ class MainActivity : Activity() {
                 bitmap.recycle()
                 viewer(register(file, "image/png"))
             }.onFailure { toast("تعذّر حفظ الرسم.") }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(row1); root.addView(row2)
-        root.addView(label("ارسمِي بإصبعك — ضغطة بإصبعين للتراجع ✨", 12f, muted).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(7), 0, dp(7))
+        }
+        val row3 = toolbarRow()
+        addTool(row3, "＋ تكبير") { pad.zoomBy(1.2f) }
+        addTool(row3, "－ تصغير") { pad.zoomBy(1f / 1.2f) }
+        addTool(row3, "مسح الكل") {
+            AlertDialog.Builder(this).setMessage("مسح كامل الصفحة؟").setNegativeButton("إلغاء", null)
+                .setPositiveButton("مسح") { _, _ -> pad.clear() }.show()
+        }
+        root.addView(row1); root.addView(row2); root.addView(row3)
+        root.addView(label("ارسمِي بإصبعك · إصبعان للتراجع · قرّبي وباعدي بإصبعيك ✨", 12f, muted).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(5), 0, dp(5))
         })
         root.addView(pad, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(0, dp(4), 0, dp(4)) })
         setContentView(root)
