@@ -279,7 +279,11 @@ class VaultActivity : Activity() {
                 forward.setOnClickListener { player.seekTo((player.currentPosition+10000).coerceAtMost(player.duration)) }
                 play.setOnClickListener { if (player.isPlaying) { player.pause(); play.text="تشغيل" } else { player.start(); play.text="إيقاف مؤقت" } }
             } else {
-                val bitmap = BitmapFactory.decodeFile(temp.absolutePath) ?: error("Image decode failed")
+                val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                BitmapFactory.decodeFile(temp.absolutePath,bounds)
+                var sample=1
+                while(bounds.outWidth/sample>3200 || bounds.outHeight/sample>3200) sample*=2
+                val bitmap = BitmapFactory.decodeFile(temp.absolutePath,BitmapFactory.Options().apply { inSampleSize=sample }) ?: error("Image decode failed")
                 var shown = bitmap
                 val image = ImageView(this).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
