@@ -16,8 +16,8 @@ object FreeCloudTranslator {
         require(text.length <= 12000) { "Text is too long for one free request" }
         return when (engine) {
             0 -> googleWeb(text)
-            1 -> bingWeb(text)
-            else -> myMemory(text)
+            1 -> deepLWeb(text)
+            else -> microsoftWeb(text)
         }.trim().also { require(it.isNotBlank()) { "Empty translation" } }
     }
 
@@ -49,7 +49,28 @@ object FreeCloudTranslator {
     }
 
 
-    private fun bingWeb(text: String): String {
+    // Unofficial public DeepL web endpoint; no API key. Availability and limits are controlled by DeepL.
+    private fun deepLWeb(text: String): String {
+        val connection = URL("https://oneshot-free.www.deepl.com/v1/translate").openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 18000
+        connection.readTimeout = 30000
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        connection.doOutput = true
+        val payload = JSONObject().put("text", JSONArray().put(text)).put("target_lang", "AR").toString()
+        return try {
+            connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (code !in 200..299) throw IllegalStateException("DeepL غير متاح حاليًا (HTTP $code). قد يكون هناك حظر مؤقت أو حد للطلبات.")
+            JSONObject(response).getJSONArray("translations").getJSONObject(0).getString("text")
+        } finally { connection.disconnect() }
+    }
+
+    private fun microsoftWeb(text: String): String {
         val connection = URL("https://www.bing.com/ttranslatev3?isVertical=1&IG=0&IID=translator.5028.1").openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
         connection.connectTimeout = 15000
