@@ -110,7 +110,7 @@ class VaultActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(14))
             setBackgroundColor(page)
         }
-        root.addView(text("🐰  مساحة الأرنب", 23f, ink, true).apply { setPadding(0, dp(5), 0, dp(14)) })
+        root.addView(text("🐰  ملفاتي", 23f, ink, true).apply { setPadding(0, dp(5), 0, dp(14)) })
         root.addView(styledButton("＋  إضافة صورة أو فيديو") { chooseMedia() })
         val files = PrivateVault.directory(this).listFiles()?.filter { it.isFile && it.extension == "locked" }.orEmpty().sortedByDescending { it.name }
         if (files.isEmpty()) {
