@@ -538,6 +538,7 @@ class MainActivity : Activity() {
             attachOcrActions(doc, status, saved, scan)
             return
         }
+        if (force) (status.parent as? android.view.ViewGroup)?.findViewWithTag<View>("ocr_actions")?.let { (status.parent as android.view.ViewGroup).removeView(it) }
         scan.start()
         Thread {
             val result = runCatching {
@@ -645,8 +646,15 @@ class MainActivity : Activity() {
         if (docs.isEmpty()) c.addView(spaced(label("السلة فارغة حاليًا 🌷", 14f, muted), 20))
         docs.forEach { doc ->
             c.addView(spaced(label("🗂️  " + doc.title, 15f, ink, true), 12))
-            c.addView(spaced(button("استعادة الورقة") { db.restore(doc.id); trash() }, 5))
-            c.addView(spaced(label("سيتم حذفها نهائيًا بعد 48 ساعة من نقلها للسلة.", 11f, muted), 3))
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(button("↶ استعادة") { db.restore(doc.id); trash() }, LinearLayout.LayoutParams(0,dp(44),1f).apply { marginEnd=dp(4) })
+            actions.addView(button("× حذف نهائي") {
+                AlertDialog.Builder(this).setMessage("حذف هذا الملف نهائيًا الآن؟ لا يمكن استعادته بعد ذلك.")
+                    .setNegativeButton("إلغاء",null)
+                    .setPositiveButton("حذف نهائي") { _,_ -> db.deleteDocumentPermanently(doc.id); trash() }.show()
+            }, LinearLayout.LayoutParams(0,dp(44),1f).apply { marginStart=dp(4) })
+            c.addView(spaced(actions,5))
+            c.addView(spaced(label("يُحذف تلقائيًا بعد 48 ساعة، أو يمكنكِ حذفه الآن.", 11f, muted), 3))
         }
         setContentView(root)
     }
