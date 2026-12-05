@@ -208,10 +208,26 @@ class VaultActivity : Activity() {
     }
 
     private fun showFile(file: File) {
+        val name = file.name.substringAfter("_").removeSuffix(".locked")
+        showingPreview = true
+        val loading = LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setBackgroundColor(Color.BLACK)
+            addView(ProgressBar(this@VaultActivity))
+            addView(TextView(this@VaultActivity).apply { text="جارٍ فتح الملف…"; setTextColor(Color.WHITE); setPadding(dp(8),dp(12),dp(8),0) })
+        }
+        setContentView(loading)
+        Thread {
+            val temp=File(cacheDir,"vault_preview_"+System.currentTimeMillis()+"_"+name)
+            val result=runCatching { PrivateVault.decrypt(file,temp); temp }
+            runOnUiThread {
+                result.onSuccess { ready -> renderFilePreview(file,name,ready) }
+                    .onFailure { showingPreview=false; Toast.makeText(this,"تعذّر فتح الملف",Toast.LENGTH_LONG).show(); screen() }
+            }
+        }.start()
+    }
+
+    private fun renderFilePreview(file: File, name: String, temp: File) {
         runCatching {
-            val name = file.name.substringAfter("_").removeSuffix(".locked")
-            val temp = File(cacheDir, "vault_preview_" + System.currentTimeMillis() + "_" + name)
-            PrivateVault.decrypt(file, temp)
             preview?.delete(); preview = temp
             val mime = contentMime(name)
             val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
@@ -314,7 +330,7 @@ class VaultActivity : Activity() {
             }
             showingPreview = true
             setContentView(root)
-        }.onFailure { Toast.makeText(this, "تعذّر فتح الملف", Toast.LENGTH_LONG).show() }
+        }.onFailure { Toast.makeText(this, "تعذّر فتح الملف", Toast.LENGTH_LONG).show(); returnToGrid() }
     }
 
     private fun formatTime(ms: Int): String {
