@@ -181,7 +181,7 @@ class MainActivity : Activity() {
         val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
         val themeButton = TextView(this).apply {
             text=if(appearance.getBoolean("dark",false)) "☀" else "☾"
-            textSize=22f; gravity=Gravity.CENTER; setTextColor(ink)
+            textSize=22f; gravity=Gravity.CENTER; setTextColor(if(appearance.getBoolean("dark",false)) ink else Color.rgb(75,180,174))
             background=shape(cardColor,22); contentDescription="تبديل الوضع النهاري والليلي"
             setOnClickListener {
                 appearance.edit().putBoolean("dark",!appearance.getBoolean("dark",false)).apply()
@@ -596,6 +596,7 @@ class MainActivity : Activity() {
             return
         }
         if (force) (status.parent as? android.view.ViewGroup)?.findViewWithTag<View>("ocr_actions")?.let { (status.parent as android.view.ViewGroup).removeView(it) }
+        status.text = "يجري فحص النصوص تلقائيًا…"
         scan.start()
         Thread {
             val result = runCatching {
