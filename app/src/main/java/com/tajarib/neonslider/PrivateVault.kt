@@ -40,7 +40,7 @@ object PrivateVault {
         val output = File(directory(context), System.currentTimeMillis().toString() + "_" + name.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".locked")
         output.outputStream().buffered().use { raw ->
             raw.write(cipher.iv)
-            CipherOutputStream(raw, cipher).use { encrypted -> input.use { it.copyTo(encrypted) } }
+            CipherOutputStream(raw, cipher).use { encrypted -> input.use { it.copyTo(encrypted, 256 * 1024) } }
         }
         return output
     }
@@ -57,7 +57,7 @@ object PrivateVault {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
             CipherInputStream(raw, cipher).use { decrypted ->
-                destination.outputStream().buffered().use { decrypted.copyTo(it) }
+                destination.outputStream().buffered().use { decrypted.copyTo(it, 256 * 1024) }
             }
         }
     }
