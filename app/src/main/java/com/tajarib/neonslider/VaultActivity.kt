@@ -17,6 +17,8 @@ import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.util.LruCache
+import java.util.concurrent.Executors
 import android.widget.*
 import android.widget.MediaController
 import android.graphics.Matrix
@@ -33,6 +35,8 @@ class VaultActivity : Activity() {
     private var reauthenticateOnReturn = false
     private var externalPickerInProgress = false
     private var showingPreview = false
+    private val thumbnailExecutor=Executors.newSingleThreadExecutor()
+    private val thumbnailCache=object:LruCache<String,Bitmap>(8*1024){ override fun sizeOf(key:String,value:Bitmap)=value.byteCount/1024 }
     private val entryDigest = byteArrayOf(0x11, 0x2d, 0x30, 0x7f, 0xe3.toByte(), 0xd6.toByte(), 0x2b, 0xb2.toByte(), 0x0a, 0x8a.toByte(), 0xd0.toByte(), 0xd8.toByte(), 0x61, 0x4f, 0x29, 0xb5.toByte(), 0x60, 0x67, 0xda.toByte(), 0x2e, 0x05, 0x29, 0xa8.toByte(), 0xc5.toByte(), 0xb5.toByte(), 0x0c, 0x41, 0xda.toByte(), 0x29, 0x8b.toByte(), 0xbf.toByte(), 0x01)
     private val questions = arrayOf("كم ناتج 7 × 8؟", "ما نصف العدد 90؟", "كم ضلعًا للمثلث؟", "ما ناتج 12 + 15؟", "كم يساوي 9 × 6؟", "ما العدد الذي يلي 99؟")
     private val answers = arrayOf("56", "45", "3", "27", "54", "100")
@@ -154,10 +158,12 @@ class VaultActivity : Activity() {
             setBackgroundColor(if (dark) Color.rgb(28,25,31) else Color.rgb(255,245,250))
             tag = file.absolutePath
         }
-        Thread {
-            val bitmap = makeThumbnail(file, name)
-            runOnUiThread { if (thumb.tag == file.absolutePath && bitmap != null) thumb.setImageBitmap(bitmap) }
-        }.start()
+        val cached=thumbnailCache.get(file.absolutePath)
+        if(cached!=null) thumb.setImageBitmap(cached) else thumbnailExecutor.execute {
+            val bitmap=makeThumbnail(file,name)
+            if(bitmap!=null) thumbnailCache.put(file.absolutePath,bitmap)
+            runOnUiThread { if(thumb.tag==file.absolutePath && bitmap!=null) thumb.setImageBitmap(bitmap) }
+        }
         tile.addView(thumb, LinearLayout.LayoutParams(-1, dp(118)))
         val isVideo = name.substringAfterLast('.', "").lowercase() in listOf("mp4", "mkv", "webm", "3gp", "mov")
         tile.addView(text((if (isVideo) "▶  " else "♡  ") + name.take(22), 12f, ink, true).apply {
@@ -507,5 +513,5 @@ class VaultActivity : Activity() {
         if (reauthenticateOnReturn) { reauthenticateOnReturn = false; puzzle() }
     }
 
-    override fun onDestroy() { lock(); super.onDestroy() }
+    override fun onDestroy() { lock(); thumbnailExecutor.shutdownNow(); thumbnailCache.evictAll(); super.onDestroy() }
 }
