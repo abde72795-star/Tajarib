@@ -14,6 +14,7 @@ class DrawingPadView(context: Context) : View(context) {
     private data class NoteText(val value: String, var x: Float, var y: Float, val color: Int, var size: Float, val fontStyle: Int)
     private val strokes = mutableListOf<Stroke>()
     private val texts = mutableListOf<NoteText>()
+    private val undoHistory = mutableListOf<Pair<String,Int>>()
     private var activePath: Path? = null
     private var activeBrush = Brush.PEN
     private var activeColor = Color.rgb(91, 67, 91)
@@ -66,11 +67,13 @@ class DrawingPadView(context: Context) : View(context) {
 
     init { setLayerType(LAYER_TYPE_SOFTWARE, null); setBackgroundColor(Color.rgb(218,216,222)); isFocusable = true }
     fun undo() {
-        if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex)
-        else if (texts.isNotEmpty()) texts.removeAt(texts.lastIndex)
+        val action=undoHistory.removeLastOrNull() ?: return
+        if(action.first=="stroke" && action.second in strokes.indices) strokes.removeAt(action.second)
+        if(action.first=="text" && action.second in texts.indices) texts.removeAt(action.second)
+        selectedTextIndex=-1
         invalidate()
     }
-    fun clear() { strokes.clear(); texts.clear(); activePath = null; invalidate() }
+    fun clear() { strokes.clear(); texts.clear(); undoHistory.clear(); selectedTextIndex=-1; activePath = null; invalidate() }
     fun setColor(color: Int) { activeColor = color; if (activeBrush == Brush.ERASER || activeBrush == Brush.ERASER_SOFT || activeBrush == Brush.ERASER_BLOCK) activeBrush = Brush.PEN; invalidate() }
     fun availableColors() = colors.copyOf()
     fun setBrush(brush: Brush) { activeBrush = brush }
@@ -78,7 +81,7 @@ class DrawingPadView(context: Context) : View(context) {
     fun setPaper(value: Paper) { paper = value; invalidate() }
     fun zoomBy(factor: Float) { scale = (scale * factor).coerceIn(.5f, 4f); invalidate() }
     fun addText(value: String, size: Float = 26f, fontStyle: Int = 0) {
-        if (value.isNotBlank()) { texts.add(NoteText(value, width / (2f * scale), height / (2f * scale), activeColor, size, fontStyle.coerceIn(0, 3))); invalidate() }
+        if (value.isNotBlank()) { texts.add(NoteText(value, width / (2f * scale), height / (2f * scale), activeColor, size, fontStyle.coerceIn(0, 3))); undoHistory.add("text" to texts.lastIndex); invalidate() }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -203,7 +206,7 @@ class DrawingPadView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (!pendingTwoFingerUndo && !scaling) activePath?.let { strokes += Stroke(it, activeColor, brushWidth, activeBrush) }
+                if (!pendingTwoFingerUndo && !scaling) activePath?.let { strokes += Stroke(it, activeColor, brushWidth, activeBrush); undoHistory.add("stroke" to strokes.lastIndex) }
                 activePath = null; pendingTwoFingerUndo = false; invalidate(); performClick(); return true
             }
             MotionEvent.ACTION_CANCEL -> { activePath = null; pendingTwoFingerUndo = false; invalidate(); return true }
