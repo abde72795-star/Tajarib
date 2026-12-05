@@ -362,8 +362,24 @@ class MainActivity : Activity() {
                 elevation=dp(3).toFloat(); setPadding(dp(9),dp(12),dp(9),dp(9))
                 isClickable=true; isFocusable=true; setOnClickListener { viewer(doc) }
             }
-            tile.addView(label(if(doc.mimeType=="application/pdf") "📑" else "🖼️",30f,Color.rgb(75,180,174),true).apply { gravity=Gravity.CENTER })
-            tile.addView(label(doc.title,13f,ink,true).apply { maxLines=2; gravity=Gravity.CENTER; setPadding(0,dp(6),0,dp(6)) })
+            val preview=ImageView(this).apply {
+                scaleType=ImageView.ScaleType.CENTER_CROP
+                background=shape(if(darkMode()) Color.rgb(32,29,36) else Color.rgb(235,249,247),18)
+                if(doc.mimeType=="application/pdf") setImageResource(R.drawable.ic_fluffy_book)
+                else {
+                    tag=doc.path
+                    Thread {
+                        val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                        BitmapFactory.decodeFile(doc.path,bounds)
+                        var sample=1
+                        while(bounds.outWidth/sample>420 || bounds.outHeight/sample>420) sample*=2
+                        val bitmap=BitmapFactory.decodeFile(doc.path,BitmapFactory.Options().apply { inSampleSize=sample })
+                        runOnUiThread { if(tag==doc.path && bitmap!=null) setImageBitmap(bitmap) }
+                    }.start()
+                }
+            }
+            tile.addView(preview,LinearLayout.LayoutParams(-1,dp(104)))
+            tile.addView(label(doc.title,13f,ink,true).apply { maxLines=2; gravity=Gravity.CENTER; setPadding(0,dp(8),0,dp(6)) })
             tile.addView(button("⋯ خيارات") {
                 AlertDialog.Builder(this@MainActivity).setItems(arrayOf("فتح", "نقل إلى سلة المحذوفات")) { _,which ->
                     if(which==0) viewer(doc) else { db.trash(doc.id); library() }
@@ -747,9 +763,15 @@ class MainActivity : Activity() {
                 elevation = dp(5).toFloat()
                 setPadding(dp(11), dp(12), dp(11), dp(10))
             }
-            card.addView(label((if (task.isDone) "✓  " else "♡  ") + task.title, 15f, ink, true).apply { maxLines = 2 })
+            val statusPill=label(if(task.isDone) "مكتمل" else "قيد الإنجاز",11f,if(task.isDone) Color.rgb(55,155,130) else Color.rgb(225,130,165),true).apply {
+                gravity=Gravity.CENTER; setPadding(dp(10),dp(5),dp(10),dp(5))
+                background=shape(if(task.isDone) Color.rgb(225,247,239) else Color.rgb(255,235,244),16)
+            }
+            card.addView(statusPill,LinearLayout.LayoutParams(-2,-2))
+            card.addView(label(task.title,15f,ink,true).apply { maxLines = 2; setPadding(0,dp(9),0,0) })
             if (task.subject.isNotBlank()) card.addView(label(task.subject, 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
-            card.addView(label("التسليم: $due", 11f, muted).apply { setPadding(0, dp(8), 0, dp(8)) })
+            card.addView(label("موعد التسليم",10f,muted,true).apply { setPadding(0,dp(9),0,0) })
+            card.addView(label(due,13f,Color.rgb(70,166,158),true).apply { setPadding(0,dp(3),0,dp(8)) })
             card.addView(button(if (task.isDone) "إلغاء الإكمال" else "تم الإنجاز") {
                 db.setDone(task.id, !task.isDone); tasks()
             })
@@ -1057,7 +1079,11 @@ class MainActivity : Activity() {
         if(tasks.isEmpty()) c.addView(spaced(label("مواعيدك واختباراتك ستظهر هنا بشكل مرتب 💗",14f,muted),18))
         tasks.groupBy { DateFormat.getDateInstance(DateFormat.FULL).format(it.dueAt) }.forEach { (day,items) ->
             val group=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; background=shape(cardColor,22); setPadding(dp(13),dp(12),dp(13),dp(10)) }
-            group.addView(label("📅  "+day,15f,Color.rgb(65,174,166),true))
+            group.addView(LinearLayout(this@MainActivity).apply {
+                orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_fluffy_calendar) },LinearLayout.LayoutParams(dp(34),dp(34)))
+                addView(label(day,15f,Color.rgb(65,174,166),true).apply { setPadding(dp(8),0,0,0) })
+            })
             items.forEach { task ->
                 group.addView(label((if(task.isDone) "✓ " else "♡ ")+task.title+" · "+task.subject,13f,ink).apply { setPadding(0,dp(8),0,dp(3)) })
             }
@@ -1082,7 +1108,7 @@ class MainActivity : Activity() {
                         .setPositiveButton("إغلاق",null).setNeutralButton("تعديل") { _,_ -> editFlashcard(item) }.show()
                 }
             }
-            tile.addView(label("🪄",24f,Color.rgb(75,180,174),true))
+            tile.addView(ImageView(this).apply { setImageResource(R.drawable.ic_fluffy_cards); scaleType=ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(42),dp(42)))
             tile.addView(label(item.front,14f,ink,true).apply { maxLines=3; setPadding(0,dp(6),0,dp(8)) })
             tile.addView(button("⋯") {
                 AlertDialog.Builder(this@MainActivity).setItems(arrayOf("عرض الإجابة","تعديل","حذف")) { _,which ->
