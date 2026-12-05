@@ -214,7 +214,6 @@ class MainActivity : Activity() {
         c.addView(spaced(button("🖼️  اختيار صورة من الهاتف") { gallery() }, 9))
         c.addView(spaced(button("📄  اختيار ملف PDF") { pickPdf() }, 9))
         c.addView(spaced(label("مساحتي الدراسية", 20f, ink, true), 22))
-        c.addView(spaced(label("مساحتي الدراسية",20f,ink,true),10))
         val menu=android.widget.GridLayout(this).apply { columnCount=2; useDefaultMargins=true }
         val destinations=listOf(
             Triple("🖼️","مكتبتي · الصور", { library() }),
