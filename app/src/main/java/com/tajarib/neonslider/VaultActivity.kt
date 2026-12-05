@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -27,6 +28,7 @@ import kotlin.math.max
 class VaultActivity : Activity() {
     private var preview: File? = null
     private var video: VideoView? = null
+    private var activeMediaPlayer: MediaPlayer? = null
     private var exportFile: File? = null
     private var reauthenticateOnReturn = false
     private var externalPickerInProgress = false
@@ -249,13 +251,14 @@ class VaultActivity : Activity() {
                         val values=floatArrayOf(.5f,.75f,1f,1.25f,1.5f,2f)
                         val labels=arrayOf("0.5×","0.75×","1.0×","1.25×","1.5×","2.0×")
                         AlertDialog.Builder(this@VaultActivity).setTitle("سرعة التشغيل").setItems(labels){_,which->
-                            if(android.os.Build.VERSION.SDK_INT>=23) runCatching { player.setPlaybackParams(player.playbackParams.setSpeed(values[which])) }
+                            if(android.os.Build.VERSION.SDK_INT>=23) runCatching { activeMediaPlayer?.let { media -> media.setPlaybackParams(media.playbackParams.setSpeed(values[which])) } }
                             text="السرعة "+labels[which]
                         }.show()
                     }
                 }
                 root.addView(speed,LinearLayout.LayoutParams(-1,dp(46)))
                 player.setOnPreparedListener { media ->
+                    activeMediaPlayer=media
                     media.isLooping=false
                     player.start()
                     controller.show(3500)
@@ -399,7 +402,7 @@ class VaultActivity : Activity() {
     }
 
     private fun stopPreview() {
-        runCatching { video?.stopPlayback() }; video = null
+        runCatching { video?.stopPlayback() }; video = null; activeMediaPlayer=null
         preview?.delete(); preview = null
         showingPreview = false
     }
