@@ -306,12 +306,12 @@ class MainActivity : Activity() {
         val manage=button("＋  إضافة أو استعادة أيقونة") {
             val hiddenNow=homePrefs.getStringSet("hidden",emptySet()).orEmpty().toList()
             val options=hiddenNow+listOf("إنشاء أيقونة جديدة")
-            AlertDialog.Builder(this).setTitle("ترتيب الواجهة").setItems(options.toTypedArray()) { _,which ->
+            AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("ترتيب الواجهة").setItems(options.toTypedArray()) { _,which ->
                 if(which<hiddenNow.size) {
                     homePrefs.edit().putStringSet("hidden",hiddenNow.toSet()-hiddenNow[which]).apply();home()
                 } else {
                     val name=EditText(this).apply { hint="اسم الأيقونة";setSingleLine(true) }
-                    AlertDialog.Builder(this).setTitle("أيقونة جديدة").setView(name)
+                    AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("أيقونة جديدة").setView(name)
                         .setNegativeButton("إلغاء",null).setPositiveButton("إضافة") { _,_ ->
                             val value=name.text.toString().trim()
                             if(value.isNotEmpty()) { homePrefs.edit().putString("custom_name",value).putBoolean("custom_visible",true).apply();home() }
@@ -437,7 +437,7 @@ class MainActivity : Activity() {
             card.addView(label("ذكرى جميلة ✨",12f,ink,true).apply { gravity=Gravity.CENTER })
             card.setOnClickListener { viewer(register(file,"image/jpeg")) }
             card.setOnLongClickListener {
-                AlertDialog.Builder(this).setMessage("حذف هذه الصورة من الذكريات؟").setNegativeButton("إلغاء",null)
+                AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setMessage("حذف هذه الصورة من الذكريات؟").setNegativeButton("إلغاء",null)
                     .setPositiveButton("حذف") { _,_ -> file.delete();memories() }.show();true
             }
             grid.addView(card,android.widget.GridLayout.LayoutParams().apply { width=0;height=dp(190);columnSpec=android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f);setMargins(dp(4),dp(4),dp(4),dp(4)) })
@@ -482,7 +482,7 @@ class MainActivity : Activity() {
             tile.addView(preview,LinearLayout.LayoutParams(-1,dp(104)))
             tile.addView(label(doc.title,13f,ink,true).apply { maxLines=2; gravity=Gravity.CENTER; setPadding(0,dp(8),0,dp(6)) })
             tile.addView(button("⋯ خيارات") {
-                AlertDialog.Builder(this@MainActivity).setItems(arrayOf("فتح", "حذف")) { _,which ->
+                AlertDialog.Builder(this@MainActivity, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setItems(arrayOf("فتح", "حذف")) { _,which ->
                     if(which==0) viewer(doc) else { db.trash(doc.id); library() }
                 }.show()
             })
@@ -578,7 +578,7 @@ class MainActivity : Activity() {
             gravity = Gravity.TOP
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        AlertDialog.Builder(this).setTitle("راجعي النص المستخرج")
+        AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("راجعي النص المستخرج")
             .setView(editor)
             .setNegativeButton("إغلاق", null)
             .setPositiveButton("حفظ التعديل") { _, _ ->
@@ -598,7 +598,7 @@ class MainActivity : Activity() {
             return
         }
         val providers = arrayOf("Google Translate · مجاني", "DeepL · مجاني عبر الويب", "Microsoft Translator · مجاني")
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight)
             .setTitle("اختاري محرك الترجمة")
             .setItems(providers) { _, which -> translateOverImage(sourceText, which) }
             .setNegativeButton("إلغاء", null)
@@ -755,7 +755,7 @@ class MainActivity : Activity() {
                                 "%02d:%02d".format(item.third.first / 60, item.third.first % 60) + "–" +
                                 "%02d:%02d".format(item.third.second / 60, item.third.second % 60)
                         }
-                        AlertDialog.Builder(this).setTitle("وجدت حصصًا محتملة في الصورة")
+                        AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("وجدت حصصًا محتملة في الصورة")
                             .setMessage(preview + "\n\nهل تريدين إضافتها إلى جدولك؟")
                             .setNegativeButton("ليس الآن", null)
                             .setPositiveButton("إضافة") { _, _ ->
@@ -800,7 +800,7 @@ class MainActivity : Activity() {
                     if(pair.first.isNotBlank()) {
                         val clipboard=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         status.setOnClickListener {
-                            AlertDialog.Builder(this).setTitle("نص المنطقة المكبّرة").setMessage(pair.first)
+                            AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("نص المنطقة المكبّرة").setMessage(pair.first)
                                 .setPositiveButton("نسخ") { _,_ -> clipboard.setPrimaryClip(android.content.ClipData.newPlainText("OCR zoom",pair.first)); toast("تم نسخ النص.") }
                                 .setNegativeButton("إغلاق",null).show()
                         }
@@ -844,7 +844,7 @@ class MainActivity : Activity() {
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             actions.addView(button("↶ استعادة") { db.restore(doc.id); trash() }, LinearLayout.LayoutParams(0,dp(44),1f).apply { marginEnd=dp(4) })
             actions.addView(button("× حذف نهائي") {
-                AlertDialog.Builder(this).setMessage("حذف هذا الملف نهائيًا الآن؟ لا يمكن استعادته بعد ذلك.")
+                AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setMessage("حذف هذا الملف نهائيًا الآن؟ لا يمكن استعادته بعد ذلك.")
                     .setNegativeButton("إلغاء",null)
                     .setPositiveButton("حذف نهائي") { _,_ -> File(doc.path).delete(); db.purge(doc.id); trash() }.show()
             }, LinearLayout.LayoutParams(0,dp(44),1f).apply { marginStart=dp(4) })
@@ -882,7 +882,7 @@ class MainActivity : Activity() {
                 db.setDone(task.id, !task.isDone); tasks()
             })
             card.addView(button("حذف") {
-                AlertDialog.Builder(this).setMessage("حذف هذه المهمة؟").setNegativeButton("إلغاء", null)
+                AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setMessage("حذف هذه المهمة؟").setNegativeButton("إلغاء", null)
                     .setPositiveButton("حذف") { _, _ -> db.deleteTask(task.id); tasks() }.show()
             })
             grid.addView(card, android.widget.GridLayout.LayoutParams().apply {
@@ -912,7 +912,7 @@ class MainActivity : Activity() {
             }
         }
         box.addView(date)
-        AlertDialog.Builder(this).setTitle("إضافة واجب").setView(box).setNegativeButton("إلغاء", null)
+        AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("إضافة واجب").setView(box).setNegativeButton("إلغاء", null)
             .setPositiveButton("حفظ") { _, _ ->
                 val name = title.text.toString().trim()
                 if (name.isNotEmpty()) {
@@ -974,9 +974,9 @@ class MainActivity : Activity() {
             card.addView(label(note.title.ifBlank { note.body.lineSequence().firstOrNull().orEmpty().take(30) }, 15f, ink, true).apply { setPadding(0,dp(9),0,0);maxLines=2 })
             card.addView(label(note.body, 12f, muted).apply { maxLines = 4; setPadding(0, dp(7), 0, dp(3)) })
             card.addView(button("⋯") {
-                AlertDialog.Builder(this).setItems(arrayOf("تعديل", "حذف")) { _, which ->
+                AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setItems(arrayOf("تعديل", "حذف")) { _, which ->
                     if (which == 0) editNote(note) else {
-                        AlertDialog.Builder(this).setMessage("حذف هذه الملاحظة؟")
+                        AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setMessage("حذف هذه الملاحظة؟")
                             .setNegativeButton("إلغاء", null)
                             .setPositiveButton("حذف") { _, _ -> db.deleteNote(note.id); notes() }.show()
                     }
@@ -1045,7 +1045,7 @@ class MainActivity : Activity() {
         tool(top, "↶ تراجع") { pad.undo() }
         tool(top, "🖌 الفرش") {
             val names = arrayOf("🖊 قلم","✏️ رصاص","🖍 تمييز","🫧 ضبابي","🩷","🧽","◻")
-            val labels = arrayOf("قلم","رصاص","تمييز","ناعم","ممحاة","عريضة","دقيقة")
+            val labels = arrayOf("قلم","رصاص","تمييز","ناعم","ممحاة عادية","ممحاة ناعمة","ممحاة مربعة")
             val brushes = arrayOf(DrawingPadView.Brush.PEN,DrawingPadView.Brush.PENCIL,DrawingPadView.Brush.MARKER,
                 DrawingPadView.Brush.SOFT,DrawingPadView.Brush.ERASER,DrawingPadView.Brush.ERASER_SOFT,DrawingPadView.Brush.ERASER_BLOCK)
             val popup=android.app.Dialog(this)
@@ -1072,7 +1072,7 @@ class MainActivity : Activity() {
             popup.window?.setLayout(dp(300),dp(300))
         }
         tool(top, "نوع الورقة") {
-            AlertDialog.Builder(this).setTitle("نوع الصفحة")
+            AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("نوع الصفحة")
                 .setItems(arrayOf("بيضاء", "شبكة", "نقاط", "سطور")) { _, i -> pad.setPaper(DrawingPadView.Paper.values()[i]) }.show()
         }
         val second = row()
@@ -1113,12 +1113,33 @@ class MainActivity : Activity() {
             val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             box.addView(label("ملاحظة: اختر اللون",13f,muted,true).apply { gravity=Gravity.CENTER })
             box.addView(picker,LinearLayout.LayoutParams(dp(250),dp(220)).apply { topMargin=dp(8) })
-            AlertDialog.Builder(this).setTitle("لوحة الألوان").setView(box).setPositiveButton("إغلاق",null).show()
+            AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("لوحة الألوان").setView(box).setPositiveButton("إغلاق",null).show()
         }
-        tool(second, "سماكة") {
-            val seek=android.widget.SeekBar(this).apply { max=40; progress=6 }
-            AlertDialog.Builder(this).setTitle("سماكة الخط").setView(seek)
-                .setPositiveButton("تم") { _,_ -> pad.setWidth(seek.progress+2f) }.show()
+        tool(second, "حجم الفرشاة") {
+            val dialog=android.app.Dialog(this)
+            val panel=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER
+                setPadding(dp(22),dp(18),dp(22),dp(16));background=shape(cardColor,30)
+            }
+            panel.addView(label("حجم الفرشاة",18f,ink,true).apply { gravity=Gravity.CENTER })
+            val value=label("8 px",14f,Color.rgb(70,166,158),true).apply { gravity=Gravity.CENTER;setPadding(0,dp(8),0,dp(4)) }
+            panel.addView(value)
+            val seek=android.widget.SeekBar(this).apply {
+                max=78;progress=6
+                progressTintList=android.content.res.ColorStateList.valueOf(Color.rgb(236,116,166))
+                thumbTintList=android.content.res.ColorStateList.valueOf(Color.rgb(55,174,169))
+                setOnSeekBarChangeListener(object:android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar:android.widget.SeekBar?,progress:Int,fromUser:Boolean) {
+                        val size=progress+2f;pad.setWidth(size);value.text="${size.toInt()} px"
+                    }
+                    override fun onStartTrackingTouch(seekBar:android.widget.SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar:android.widget.SeekBar?) {}
+                })
+            }
+            panel.addView(seek,LinearLayout.LayoutParams(-1,dp(54)))
+            panel.addView(button("تم") { dialog.dismiss() })
+            dialog.setContentView(panel);dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.show();dialog.window?.setLayout((resources.displayMetrics.widthPixels*.86f).toInt(),-2)
         }
         tool(second, "كتابة نص") {
             val editor=EditText(this).apply { hint="اكتبي النص هنا"; minLines=2; textSize=17f }
@@ -1132,7 +1153,7 @@ class MainActivity : Activity() {
             panel.addView(size)
             panel.addView(label("شكل الخط",12f,muted,true))
             panel.addView(font)
-            AlertDialog.Builder(this).setTitle("إضافة نص قابل للتحريك والتكبير")
+            AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("إضافة نص قابل للتحريك والتكبير")
                 .setView(panel).setNegativeButton("إلغاء",null)
                 .setPositiveButton("إضافة") { _,_ -> pad.addText(editor.text.toString(),(14+size.progress).toFloat(),font.selectedItemPosition) }.show()
         }
@@ -1146,7 +1167,7 @@ class MainActivity : Activity() {
             }.onFailure { toast("تعذّر حفظ الرسم.") }
         }
         tool(third,"مسح الكل") {
-            AlertDialog.Builder(this).setMessage("مسح كامل الصفحة؟").setNegativeButton("إلغاء",null)
+            AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setMessage("مسح كامل الصفحة؟").setNegativeButton("إلغاء",null)
                 .setPositiveButton("مسح") { _,_ -> pad.clear() }.show()
         }
         root.addView(top); root.addView(second); root.addView(third)
@@ -1183,7 +1204,7 @@ class MainActivity : Activity() {
         box.addView(subject)
         box.addView(label("بداية الحصة", 13f, muted)); box.addView(start)
         box.addView(label("نهاية الحصة", 13f, muted)); box.addView(end)
-        AlertDialog.Builder(this).setTitle("إضافة حصة").setView(box)
+        AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle("إضافة حصة").setView(box)
             .setNegativeButton("إلغاء", null).setPositiveButton("حفظ") { _, _ ->
                 val name = subject.text.toString().trim()
                 val from = start.hour * 60 + start.minute
@@ -1254,11 +1275,11 @@ class MainActivity : Activity() {
             }
             tile.getChildAt(2).tag="flip_hint"
             tile.addView(button("⋯") {
-                AlertDialog.Builder(this@MainActivity).setItems(arrayOf("عرض الإجابة","تعديل","حذف")) { _,which ->
+                AlertDialog.Builder(this@MainActivity, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setItems(arrayOf("عرض الإجابة","تعديل","حذف")) { _,which ->
                     when(which) {
-                        0 -> AlertDialog.Builder(this@MainActivity).setTitle(item.front).setMessage(item.back).setPositiveButton("إغلاق",null).show()
+                        0 -> AlertDialog.Builder(this@MainActivity, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle(item.front).setMessage(item.back).setPositiveButton("إغلاق",null).show()
                         1 -> editFlashcard(item)
-                        2 -> AlertDialog.Builder(this@MainActivity).setMessage("حذف البطاقة؟").setNegativeButton("إلغاء",null).setPositiveButton("حذف") { _,_ -> db.deleteFlashcard(item.id); flashcards() }.show()
+                        2 -> AlertDialog.Builder(this@MainActivity, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setMessage("حذف البطاقة؟").setNegativeButton("إلغاء",null).setPositiveButton("حذف") { _,_ -> db.deleteFlashcard(item.id); flashcards() }.show()
                     }
                 }.show()
             })
@@ -1276,7 +1297,7 @@ class MainActivity : Activity() {
         val front = EditText(this).apply { hint = "السؤال أو المصطلح"; setText(card?.front ?: "") }
         val back = EditText(this).apply { hint = "الإجابة أو التعريف"; minLines = 3; setText(card?.back ?: "") }
         box.addView(front); box.addView(back)
-        AlertDialog.Builder(this).setTitle(if (card == null) "بطاقة جديدة" else "تعديل البطاقة").setView(box)
+        AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setTitle(if (card == null) "بطاقة جديدة" else "تعديل البطاقة").setView(box)
             .setNegativeButton("إلغاء", null).setPositiveButton("حفظ") { _, _ ->
                 val q = front.text.toString().trim()
                 val a = back.text.toString().trim()
