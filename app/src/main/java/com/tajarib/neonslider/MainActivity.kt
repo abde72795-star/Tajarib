@@ -297,14 +297,35 @@ class MainActivity : Activity() {
 
     private fun library() {
         closePdf()
-        val (root, c) = screen("مكتبتي 📚")
-        c.addView(button("‹  الرئيسية") { home() })
-        val docs = db.documents()
-        if (docs.isEmpty()) c.addView(spaced(label("لا توجد صور محفوظة بعد. التقطي صورة أو اختاريها من ألبومك.", 14f, muted), 20))
+        val (root,c)=screen("مكتبتي · الصور المحفوظة 🧸")
+        c.addView(button("‹ الرئيسية") { home() })
+        c.addView(spaced(button("＋ إضافة صورة أو ملف") { gallery() },8))
+        val docs=db.documents()
+        if(docs.isEmpty()) c.addView(spaced(label("مكتبتك تنتظر أول صورة أو ورقة تحفظينها هنا 🌷",14f,muted),20))
+        val grid=android.widget.GridLayout(this).apply { columnCount=2; useDefaultMargins=true }
         docs.forEach { doc ->
-            c.addView(spaced(button("🖼️  " + doc.title) { viewer(doc) }, 10))
-            c.addView(spaced(button("نقل إلى سلة المحذوفات") { db.trash(doc.id); library() }, 5))
+            val tile=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+                background=android.graphics.drawable.GradientDrawable().apply {
+                    setColor(cardColor); cornerRadius=dp(22).toFloat()
+                    setStroke(dp(1),Color.rgb(120,205,198))
+                }
+                elevation=dp(3).toFloat(); setPadding(dp(9),dp(12),dp(9),dp(9))
+                isClickable=true; isFocusable=true; setOnClickListener { viewer(doc) }
+            }
+            tile.addView(label(if(doc.mimeType=="application/pdf") "📑" else "🖼️",30f,Color.rgb(75,180,174),true).apply { gravity=Gravity.CENTER })
+            tile.addView(label(doc.title,13f,ink,true).apply { maxLines=2; gravity=Gravity.CENTER; setPadding(0,dp(6),0,dp(6)) })
+            tile.addView(button("⋯ خيارات") {
+                AlertDialog.Builder(this).setItems(arrayOf("فتح", "نقل إلى سلة المحذوفات")) { _,which ->
+                    if(which==0) viewer(doc) else { db.trash(doc.id); library() }
+                }.show()
+            })
+            grid.addView(tile,android.widget.GridLayout.LayoutParams().apply {
+                width=0; height=dp(156); columnSpec=android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f)
+                setMargins(dp(4),dp(5),dp(4),dp(5))
+            })
         }
+        c.addView(spaced(grid,10))
         setContentView(root)
     }
 
@@ -961,30 +982,54 @@ class MainActivity : Activity() {
     }
 
     private fun calendar() {
-        val (root, c) = screen("التقويم والاختبارات 📅")
-        c.addView(button("‹  الرئيسية") { home() })
-        val tasks = db.tasks()
-        if (tasks.isEmpty()) c.addView(spaced(label("لا توجد مواعيد مسجلة بعد.", 14f, muted), 18))
-        tasks.groupBy { DateFormat.getDateInstance(DateFormat.FULL).format(it.dueAt) }.forEach { (day, items) ->
-            c.addView(spaced(label(day, 16f, ink, true), 16))
-            items.forEach { task -> c.addView(spaced(label((if (task.isDone) "✓  " else "○  ") + task.title, 14f, muted), 3)) }
+        val (root,c)=screen("التقويم والاختبارات 🌼")
+        c.addView(button("‹ الرئيسية") { home() })
+        val tasks=db.tasks()
+        if(tasks.isEmpty()) c.addView(spaced(label("مواعيدك واختباراتك ستظهر هنا بشكل مرتب 💗",14f,muted),18))
+        tasks.groupBy { DateFormat.getDateInstance(DateFormat.FULL).format(it.dueAt) }.forEach { (day,items) ->
+            val group=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; background=shape(cardColor,22); setPadding(dp(13),dp(12),dp(13),dp(10)) }
+            group.addView(label("📅  "+day,15f,Color.rgb(65,174,166),true))
+            items.forEach { task ->
+                group.addView(label((if(task.isDone) "✓ " else "♡ ")+task.title+" · "+task.subject,13f,ink).apply { setPadding(0,dp(8),0,dp(3)) })
+            }
+            c.addView(spaced(group,9))
         }
         setContentView(root)
     }
 
     private fun flashcards() {
-        val (root, c) = screen("بطاقات المراجعة 🗂️")
-        c.addView(button("‹  الرئيسية") { home() })
-        c.addView(spaced(button("＋  بطاقة جديدة") { editFlashcard(null) }, 10))
-        val cards = db.flashcards()
-        if (cards.isEmpty()) c.addView(spaced(label("أنشئي بطاقات سؤال وجواب للمراجعة السريعة.", 14f, muted), 18))
-        cards.forEach { card ->
-            c.addView(spaced(button("💗  ${card.front}") {
-                AlertDialog.Builder(this).setTitle(card.front).setMessage(card.back).setPositiveButton("إغلاق", null)
-                    .setNeutralButton("تعديل") { _, _ -> editFlashcard(card) }.show()
-            }, 9))
-            c.addView(spaced(button("حذف البطاقة") { db.deleteFlashcard(card.id); flashcards() }, 3))
+        val (root,c)=screen("بطاقات المراجعة ✨")
+        c.addView(button("‹ الرئيسية") { home() })
+        c.addView(spaced(button("＋ بطاقة جديدة") { editFlashcard(null) },8))
+        val cards=db.flashcards()
+        if(cards.isEmpty()) c.addView(spaced(label("اصنعي بطاقات صغيرة للمراجعة السريعة 🩷",14f,muted),18))
+        val grid=android.widget.GridLayout(this).apply { columnCount=2; useDefaultMargins=true }
+        cards.forEach { item ->
+            val tile=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL; background=shape(cardColor,22); elevation=dp(3).toFloat()
+                setPadding(dp(11),dp(12),dp(11),dp(10)); isClickable=true; isFocusable=true
+                setOnClickListener {
+                    AlertDialog.Builder(this).setTitle(item.front).setMessage(item.back)
+                        .setPositiveButton("إغلاق",null).setNeutralButton("تعديل") { _,_ -> editFlashcard(item) }.show()
+                }
+            }
+            tile.addView(label("🪄",24f,Color.rgb(75,180,174),true))
+            tile.addView(label(item.front,14f,ink,true).apply { maxLines=3; setPadding(0,dp(6),0,dp(8)) })
+            tile.addView(button("⋯") {
+                AlertDialog.Builder(this).setItems(arrayOf("عرض الإجابة","تعديل","حذف")) { _,which ->
+                    when(which) {
+                        0 -> AlertDialog.Builder(this).setTitle(item.front).setMessage(item.back).setPositiveButton("إغلاق",null).show()
+                        1 -> editFlashcard(item)
+                        2 -> AlertDialog.Builder(this).setMessage("حذف البطاقة؟").setNegativeButton("إلغاء",null).setPositiveButton("حذف") { _,_ -> db.deleteFlashcard(item.id); flashcards() }.show()
+                    }
+                }.show()
+            })
+            grid.addView(tile,android.widget.GridLayout.LayoutParams().apply {
+                width=0; height=dp(165); columnSpec=android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f)
+                setMargins(dp(4),dp(5),dp(4),dp(5))
+            })
         }
+        c.addView(spaced(grid,10))
         setContentView(root)
     }
 
