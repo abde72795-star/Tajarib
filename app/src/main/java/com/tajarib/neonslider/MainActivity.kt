@@ -209,8 +209,6 @@ class MainActivity : Activity() {
         c.addView(spaced(button("📅  التقويم والاختبارات") { calendar() }, 9))
         c.addView(spaced(button("📚  جدولي الدراسي") { timetable() }, 9))
         c.addView(spaced(button("🎨  مساحة الرسم") { drawing() }, 9))
-        c.addView(spaced(button("🗑️  سلة المحذوفات") { trash() }, 9))
-        c.addView(spaced(label("يمكنكِ استعادة ما تحذفينه خلال يومين. 💗", 12f, muted).apply { gravity = Gravity.CENTER }, 20))
         setContentView(root)
         atHome = true
     }
@@ -505,12 +503,13 @@ class MainActivity : Activity() {
         pdfDescriptor = null
     }
 
-    private fun startOcr(doc: StudyDocument, status: TextView, scan: ScanEffectView) {
+    private fun startOcr(doc: StudyDocument, status: TextView, scan: ScanEffectView, force: Boolean = false) {
         val saved = db.ocrText(doc.id)
-        if (!saved.isNullOrBlank()) {
+        if (!force && !saved.isNullOrBlank()) {
             scan.stop()
             status.text = "تم استخراج النص · اضغطي لعرضه"
             status.setOnClickListener { editOcrText(doc, saved) }
+            attachOcrActions(doc, status, saved, scan)
             return
         }
         scan.start()
@@ -526,6 +525,7 @@ class MainActivity : Activity() {
                     db.saveOcr(doc.id, pair.first, pair.second)
                     status.text = "اكتمل فحص النص · الثقة ${pair.second}% · اضغطي لعرضه"
                     status.setOnClickListener { editOcrText(doc, pair.first) }
+                    attachOcrActions(doc, status, pair.first, scan)
                     val candidates = parseScheduleCandidates(pair.first)
                     if (candidates.isNotEmpty()) {
                         val preview = candidates.joinToString("\n") { item ->
@@ -548,6 +548,24 @@ class MainActivity : Activity() {
             }
         }.start()
     }
+    private fun attachOcrActions(doc: StudyDocument, status: TextView, recognized: String, scan: ScanEffectView) {
+        val parent = status.parent as? android.view.ViewGroup ?: return
+        parent.findViewWithTag<View>("ocr_actions")?.let { parent.removeView(it) }
+        val actions = LinearLayout(this).apply {
+            tag = "ocr_actions"; orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(3))
+        }
+        val copy = button("⧉ نسخ النص") {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("OCR", recognized))
+            toast("تم نسخ النص المستخرج.")
+        }
+        val show = button("▤ عرض النص") { editOcrText(doc, recognized) }
+        val retry = button("⟳ إعادة الفحص") { startOcr(doc, status, scan, true) }
+        listOf(copy, show, retry).forEach { actions.addView(it, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(2),0,dp(2),0) }) }
+        parent.addView(actions, parent.indexOfChild(status) + 1)
+    }
+
     private fun sampleSize(w: Int, h: Int, max: Int): Int {
         var sample = 1
         while (w / sample > max * 2 && h / sample > max * 2) sample *= 2
