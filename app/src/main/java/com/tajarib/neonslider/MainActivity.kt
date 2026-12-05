@@ -52,11 +52,13 @@ class MainActivity : Activity() {
     private var bg = Color.rgb(255, 232, 242)
     private var ink = Color.rgb(91, 67, 91)
     private var muted = Color.rgb(145, 119, 143)
+    private var atHome = false
+    private val cardColor get() = if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)) Color.rgb(15, 15, 18) else Color.WHITE
     private fun applyPalette() {
         val dark = getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)
-        bg = if (dark) Color.rgb(35, 31, 43) else Color.rgb(255, 232, 242)
-        ink = if (dark) Color.rgb(250, 226, 242) else Color.rgb(91, 67, 91)
-        muted = if (dark) Color.rgb(190, 171, 194) else Color.rgb(145, 119, 143)
+        bg = if (dark) Color.BLACK else Color.rgb(255, 232, 242)
+        ink = if (dark) Color.WHITE else Color.rgb(91, 67, 91)
+        muted = if (dark) Color.rgb(178, 168, 180) else Color.rgb(145, 119, 143)
     }
     private lateinit var db: StudyDatabase
     private var cameraFile: File? = null
@@ -75,9 +77,9 @@ class MainActivity : Activity() {
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             TrashCleanupWorker.UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, cleanup
         )
-        window.statusBarColor = Color.rgb(255, 239, 246)
-        window.navigationBarColor = Color.rgb(255, 239, 246)
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        window.decorView.systemUiVisibility = if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         createReminderChannel()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 71)
@@ -89,7 +91,7 @@ class MainActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun shape(color: Int, radius: Int = 22) = android.graphics.drawable.GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.rgb(245, 202, 223))
+        setStroke(dp(1), if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)) Color.rgb(75, 42, 65) else Color.rgb(245, 202, 223))
     }
     private fun label(value: String, size: Float, color: Int = ink, bold: Boolean = false) = TextView(this).apply {
         text = value; textSize = size; setTextColor(color)
@@ -114,7 +116,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = shape(Color.WHITE, 20)
+            background = shape(cardColor, 20)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             if (icon != 0) {
                 addView(ImageView(this@MainActivity).apply {
@@ -133,6 +135,7 @@ class MainActivity : Activity() {
         return view
     }
     private fun screen(title: String): Pair<LinearLayout, LinearLayout> {
+        atHome = false
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
         val scroll = ScrollView(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(17), dp(18), dp(28)) }
@@ -145,16 +148,16 @@ class MainActivity : Activity() {
         val (root, c) = screen("صباح الورد 🌷")
         c.addView(label("أنا هنا لأرتّب يومك وأساعدك ✨", 15f, muted))
         val welcome = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = shape(Color.WHITE, 25)
+            orientation = LinearLayout.VERTICAL; background = shape(cardColor, 25)
             setPadding(dp(16), dp(15), dp(16), dp(15))
         }
         welcome.addView(label("🧸  رفيقتك الدراسية", 19f, ink, true))
         welcome.addView(label("صورك وواجباتك محفوظة على هذا الهاتف.", 13f, muted).apply { setPadding(0, dp(7), 0, 0) })
         val bunny = label("🐰", 24f, ink, true).apply {
             gravity = Gravity.CENTER
-            background = shape(Color.WHITE, 28)
+            background = shape(cardColor, 28)
             setPadding(dp(8), dp(4), dp(8), dp(4))
-            contentDescription = "الأرنب السري"
+            contentDescription = "الأرنب"
             setOnLongClickListener {
                 startActivity(Intent(this@MainActivity, VaultActivity::class.java))
                 true
@@ -181,6 +184,11 @@ class MainActivity : Activity() {
         c.addView(spaced(button("🗑️  سلة المحذوفات") { trash() }, 9))
         c.addView(spaced(label("يمكنكِ استعادة ما تحذفينه خلال يومين. 💗", 12f, muted).apply { gravity = Gravity.CENTER }, 20))
         setContentView(root)
+        atHome = true
+    }
+
+    override fun onBackPressed() {
+        if (!atHome) home() else super.onBackPressed()
     }
 
     private fun camera() {
@@ -569,7 +577,7 @@ class MainActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(Color.WHITE); cornerRadius = dp(20).toFloat()
+                    setColor(cardColor); cornerRadius = dp(20).toFloat()
                     setStroke(dp(1), Color.rgb(238, 203, 225))
                 }
                 setPadding(dp(12), dp(12), dp(12), dp(12))
