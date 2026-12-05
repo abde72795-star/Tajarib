@@ -350,6 +350,7 @@ class MainActivity : Activity() {
                 setImageBitmap(BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }))
             }
         }
+        lateinit var ocrStatus: TextView
         val imageFrame = FrameLayout(this)
         activeImageFrame = imageFrame
         imageFrame.addView(image, FrameLayout.LayoutParams(-1, -1))
@@ -382,7 +383,7 @@ class MainActivity : Activity() {
             true
         }
         col.addView(imageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
-        val ocrStatus = label("يجري فحص النصوص تلقائيًا…", 12f, muted).apply {
+        ocrStatus = label("يجري فحص النصوص تلقائيًا…", 12f, muted).apply {
             gravity = Gravity.CENTER
             setPadding(dp(6), dp(8), dp(6), dp(4))
             isClickable = true
