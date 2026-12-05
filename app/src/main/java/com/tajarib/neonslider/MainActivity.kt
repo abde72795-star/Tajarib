@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private var ink = Color.rgb(91, 67, 91)
     private var muted = Color.rgb(145, 119, 143)
     private var atHome = false
+    private var currentScreenTitle = "home"
     private var activeImageFrame: FrameLayout? = null
     private var translationRequest = 0
     private val cardColor get() = if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)) Color.rgb(15, 15, 18) else Color.WHITE
@@ -131,6 +132,13 @@ class MainActivity : Activity() {
             isClickable = true
             isFocusable = true
             setOnClickListener { action() }
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(.97f).scaleY(.97f).setDuration(65).start()
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                }
+                false
+            }
         }
     }
     private fun spaced(view: View, top: Int): View {
@@ -139,6 +147,7 @@ class MainActivity : Activity() {
     }
     private fun screen(title: String): Pair<LinearLayout, LinearLayout> {
         atHome = false
+        currentScreenTitle = title
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
         val scroll = ScrollView(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(17), dp(18), dp(28)) }
@@ -191,7 +200,11 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
-        if (!atHome) home() else super.onBackPressed()
+        when {
+            currentScreenTitle == "document_viewer" -> library()
+            !atHome -> home()
+            else -> super.onBackPressed()
+        }
     }
 
     private fun camera() {
@@ -281,6 +294,7 @@ class MainActivity : Activity() {
     }
 
     private fun viewer(doc: StudyDocument) {
+        currentScreenTitle = "document_viewer"
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(14)) }
         col.addView(button("‹  رجوع إلى المكتبة") { library() })
@@ -678,6 +692,8 @@ class MainActivity : Activity() {
     private val weekDays = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
 
     private fun drawing() {
+        currentScreenTitle = "drawing"
+        atHome = false
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(9), dp(9), dp(9), dp(9)) }
         val pad = DrawingPadView(this)
         fun toolbarRow() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(2)) }
