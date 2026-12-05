@@ -321,8 +321,13 @@ class MainActivity : Activity() {
         }
         c.addView(spaced(manage,10))
         val customName=homePrefs.getString("custom_name",null)
-        if(homePrefs.getBoolean("custom_visible",false) && !customName.isNullOrBlank())
-            c.addView(spaced(button("✿  $customName") { notes() },8))
+        if(homePrefs.getBoolean("custom_visible",false) && !customName.isNullOrBlank()) {
+            val customTile=button("✿  $customName") { notes() }
+            customTile.setOnLongClickListener {
+                homePrefs.edit().putBoolean("custom_visible",false).apply();home();true
+            }
+            c.addView(spaced(customTile,8))
+        }
         setContentView(root)
         atHome = true
     }
@@ -435,7 +440,19 @@ class MainActivity : Activity() {
             val image=ImageView(this).apply { scaleType=ImageView.ScaleType.CENTER_CROP;setImageBitmap(BitmapFactory.decodeFile(file.absolutePath));background=shape(cardColor,18) }
             card.addView(image,LinearLayout.LayoutParams(-1,dp(150)))
             card.addView(label("ذكرى جميلة ✨",12f,ink,true).apply { gravity=Gravity.CENTER })
-            card.setOnClickListener { viewer(register(file,"image/jpeg")) }
+            card.setOnClickListener {
+                val previewDialog=android.app.Dialog(this)
+                val previewImage=ImageView(this).apply {
+                    setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+                    scaleType=ImageView.ScaleType.FIT_CENTER
+                    setBackgroundColor(Color.BLACK)
+                    adjustViewBounds=true
+                }
+                previewDialog.setContentView(previewImage)
+                previewDialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                previewDialog.show()
+                previewDialog.window?.setLayout(-1,-1)
+            }
             card.setOnLongClickListener {
                 AlertDialog.Builder(this, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setMessage("حذف هذه الصورة من الذكريات؟").setNegativeButton("إلغاء",null)
                     .setPositiveButton("حذف") { _,_ -> file.delete();memories() }.show();true
@@ -482,7 +499,7 @@ class MainActivity : Activity() {
             tile.addView(preview,LinearLayout.LayoutParams(-1,dp(104)))
             tile.addView(label(doc.title,13f,ink,true).apply { maxLines=2; gravity=Gravity.CENTER; setPadding(0,dp(8),0,dp(6)) })
             tile.addView(button("⋯ خيارات") {
-                AlertDialog.Builder(this@MainActivity, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setItems(arrayOf("فتح", "حذف")) { _,which ->
+                AlertDialog.Builder(this@MainActivity, if(darkMode()) R.style.FluffyDialogDark else R.style.FluffyDialogLight).setItems(arrayOf("فتح", "🗑 حذف")) { _,which ->
                     if(which==0) viewer(doc) else { db.trash(doc.id); library() }
                 }.show()
             })
@@ -565,7 +582,7 @@ class MainActivity : Activity() {
             col.addView(nav)
         }
         col.addView(spaced(button("🌐  ترجمة النص") { chooseTranslation(doc) }, 7))
-        col.addView(spaced(button("⌫  حذف") { db.trash(doc.id); library() }, 10))
+        col.addView(spaced(button("🗑  حذف") { db.trash(doc.id); library() }, 10))
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         if (isPdf) showPdfPage(0)
