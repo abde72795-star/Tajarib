@@ -49,9 +49,15 @@ import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
-    private val bg = Color.rgb(255, 232, 242)
-    private val ink = Color.rgb(91, 67, 91)
-    private val muted = Color.rgb(145, 119, 143)
+    private var bg = Color.rgb(255, 232, 242)
+    private var ink = Color.rgb(91, 67, 91)
+    private var muted = Color.rgb(145, 119, 143)
+    private fun applyPalette() {
+        val dark = getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)
+        bg = if (dark) Color.rgb(35, 31, 43) else Color.rgb(255, 232, 242)
+        ink = if (dark) Color.rgb(250, 226, 242) else Color.rgb(91, 67, 91)
+        muted = if (dark) Color.rgb(190, 171, 194) else Color.rgb(145, 119, 143)
+    }
     private lateinit var db: StudyDatabase
     private var cameraFile: File? = null
     private var pdfDescriptor: ParcelFileDescriptor? = null
@@ -63,6 +69,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyPalette()
         db = StudyDatabase(this)
         val cleanup = PeriodicWorkRequestBuilder<TrashCleanupWorker>(1, TimeUnit.HOURS).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
@@ -143,6 +150,17 @@ class MainActivity : Activity() {
         }
         welcome.addView(label("🧸  رفيقتك الدراسية", 19f, ink, true))
         welcome.addView(label("صورك وواجباتك محفوظة على هذا الهاتف.", 13f, muted).apply { setPadding(0, dp(7), 0, 0) })
+        val bunny = label("🐰", 24f, ink, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(Color.WHITE, 28)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            contentDescription = "الأرنب السري"
+            setOnLongClickListener {
+                startActivity(Intent(this@MainActivity, VaultActivity::class.java))
+                true
+            }
+        }
+        welcome.addView(bunny, LinearLayout.LayoutParams(dp(52), dp(46)).apply { gravity = Gravity.END; topMargin = dp(8) })
         c.addView(spaced(welcome, 14))
         c.addView(spaced(button("📸  تصوير ورقة") { camera() }, 18))
         c.addView(spaced(button("🖼️  اختيار صورة من الهاتف") { gallery() }, 9))
@@ -155,6 +173,11 @@ class MainActivity : Activity() {
         c.addView(spaced(button("📅  التقويم والاختبارات") { calendar() }, 9))
         c.addView(spaced(button("📚  جدولي الدراسي") { timetable() }, 9))
         c.addView(spaced(button("🎨  مساحة الرسم") { drawing() }, 9))
+        c.addView(spaced(button(if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", false)) "☀️  المظهر النهاري" else "🌙  المظهر الليلي") {
+            val prefs = getSharedPreferences("appearance", MODE_PRIVATE)
+            prefs.edit().putBoolean("dark", !prefs.getBoolean("dark", false)).apply()
+            recreate()
+        }, 9))
         c.addView(spaced(button("🗑️  سلة المحذوفات") { trash() }, 9))
         c.addView(spaced(label("يمكنكِ استعادة ما تحذفينه خلال يومين. 💗", 12f, muted).apply { gravity = Gravity.CENTER }, 20))
         setContentView(root)
@@ -603,13 +626,41 @@ class MainActivity : Activity() {
     private val weekDays = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
 
     private fun drawing() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(12), dp(12), dp(12), dp(12)) }
-        val toolbar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        toolbar.addView(button("‹  رجوع") { home() }, LinearLayout.LayoutParams(0, -2, 1f))
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(10), dp(10), dp(10), dp(10)) }
         val pad = DrawingPadView(this)
-        toolbar.addView(button("مسح") { pad.clear() }, LinearLayout.LayoutParams(0, -2, 1f))
-        toolbar.addView(button("لون") { pad.nextColor() }, LinearLayout.LayoutParams(0, -2, 1f))
-        toolbar.addView(button("حفظ") {
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        row1.addView(button("‹ رجوع") { home() }, LinearLayout.LayoutParams(0, -2, 1f))
+        row1.addView(button("↶ تراجع") { pad.undo() }, LinearLayout.LayoutParams(0, -2, 1f))
+        row1.addView(button("فرشاة") {
+            AlertDialog.Builder(this).setTitle("أداة الرسم")
+                .setItems(arrayOf("قلم ناعم", "قلم رصاص", "قلم تمييز", "فرشاة ضبابية", "ممحاة")) { _, which ->
+                    pad.setBrush(DrawingPadView.Brush.values()[which])
+                }.show()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        row1.addView(button("ورقة") {
+            AlertDialog.Builder(this).setTitle("نوع الصفحة")
+                .setItems(arrayOf("بيضاء", "شبكة", "نقاط", "سطور")) { _, which ->
+                    pad.setPaper(DrawingPadView.Paper.values()[which])
+                }.show()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        row2.addView(button("ألوان") {
+            val colors = pad.availableColors()
+            AlertDialog.Builder(this).setTitle("اختاري اللون")
+                .setItems(arrayOf("موف", "أسود", "أبيض", "وردي", "فيروزي", "أزرق", "برتقالي", "أخضر", "بنفسجي", "أحمر")) { _, which ->
+                    pad.setColor(colors[which])
+                }.show()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        row2.addView(button("السماكة") {
+            val seek = android.widget.SeekBar(this).apply { max = 40; progress = 6 }
+            AlertDialog.Builder(this).setTitle("سماكة الخط").setView(seek)
+                .setPositiveButton("تم") { _, _ -> pad.setWidth(seek.progress + 2f) }.show()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        row2.addView(button("مسح الكل") {
+            AlertDialog.Builder(this).setMessage("مسح كامل الصفحة؟").setNegativeButton("إلغاء", null)
+                .setPositiveButton("مسح") { _, _ -> pad.clear() }.show()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        row2.addView(button("حفظ") {
             runCatching {
                 val file = File(filesDir, "library/drawing_" + System.currentTimeMillis() + ".png")
                 file.parentFile?.mkdirs()
@@ -619,12 +670,11 @@ class MainActivity : Activity() {
                 viewer(register(file, "image/png"))
             }.onFailure { toast("تعذّر حفظ الرسم.") }
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(toolbar)
-        root.addView(label("ارسمي مخططًا أو ملاحظاتك بإصبعك ✨", 13f, muted).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(8))
+        root.addView(row1); root.addView(row2)
+        root.addView(label("ارسمِي بإصبعك — ضغطة بإصبعين للتراجع ✨", 12f, muted).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(7), 0, dp(7))
         })
-        root.addView(pad, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(0, dp(6), 0, dp(6)) })
+        root.addView(pad, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(0, dp(4), 0, dp(4)) })
         setContentView(root)
     }
 
