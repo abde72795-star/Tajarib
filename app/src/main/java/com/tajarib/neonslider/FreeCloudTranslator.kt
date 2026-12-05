@@ -59,14 +59,17 @@ object FreeCloudTranslator {
         connection.setRequestProperty("Accept", "application/json")
         connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
         connection.doOutput = true
-        val payload = JSONObject().put("text", JSONArray().put(text)).put("target_lang", "AR").toString()
+        val pieces = text.chunked(4500)
+        val textArray = JSONArray().apply { pieces.forEach { put(it) } }
+        val payload = JSONObject().put("text", textArray).put("target_lang", "AR").toString()
         return try {
             connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val response = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             if (code !in 200..299) throw IllegalStateException("DeepL غير متاح حاليًا (HTTP $code). قد يكون هناك حظر مؤقت أو حد للطلبات.")
-            JSONObject(response).getJSONArray("translations").getJSONObject(0).getString("text")
+            val translated = JSONObject(response).getJSONArray("translations")
+            (0 until translated.length()).joinToString("") { translated.getJSONObject(it).getString("text") }
         } finally { connection.disconnect() }
     }
 
