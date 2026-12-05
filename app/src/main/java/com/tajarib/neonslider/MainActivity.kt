@@ -854,18 +854,24 @@ class MainActivity : Activity() {
         if (items.isEmpty()) c.addView(spaced(label("احتفظي بأفكارك وملخصاتك هنا 🌷", 14f, muted), 20))
         val grid = android.widget.GridLayout(this).apply { columnCount = 2; useDefaultMargins = true }
         items.forEach { note ->
+            val tint=if(items.indexOf(note)%2==0) Color.rgb(255,239,246) else Color.rgb(231,249,247)
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(cardColor); cornerRadius = dp(20).toFloat()
-                    setStroke(dp(1), Color.rgb(238, 203, 225))
+                    setColor(if(darkMode()) Color.rgb(24,22,29) else tint); cornerRadius = dp(23).toFloat()
+                    setStroke(dp(1), if(darkMode()) Color.rgb(83,57,78) else Color.rgb(224,207,222))
                 }
-                setPadding(dp(12), dp(12), dp(12), dp(12))
+                elevation=dp(4).toFloat()
+                setPadding(dp(13), dp(12), dp(13), dp(12))
                 isClickable = true; isFocusable = true
                 setOnClickListener { editNote(note) }
             }
-            card.addView(label(note.title.ifBlank { note.body.lineSequence().firstOrNull().orEmpty().take(30) }, 15f, ink, true))
-            card.addView(label(note.body, 12f, muted).apply { maxLines = 5; setPadding(0, dp(7), 0, 0) })
+            val noteTop=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
+            noteTop.addView(ImageView(this).apply { setImageResource(R.drawable.ic_fluffy_note);scaleType=ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(34),dp(34)))
+            noteTop.addView(label("ملاحظة محفوظة",10f,muted,true).apply { setPadding(dp(7),0,0,0) })
+            card.addView(noteTop)
+            card.addView(label(note.title.ifBlank { note.body.lineSequence().firstOrNull().orEmpty().take(30) }, 15f, ink, true).apply { setPadding(0,dp(9),0,0);maxLines=2 })
+            card.addView(label(note.body, 12f, muted).apply { maxLines = 4; setPadding(0, dp(7), 0, dp(3)) })
             card.addView(button("⋯") {
                 AlertDialog.Builder(this).setItems(arrayOf("تعديل", "حذف")) { _, which ->
                     if (which == 0) editNote(note) else {
@@ -876,7 +882,7 @@ class MainActivity : Activity() {
                 }.show()
             })
             grid.addView(card, android.widget.GridLayout.LayoutParams().apply {
-                width = 0; height = dp(170)
+                width = 0; height = dp(188)
                 columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
                 setMargins(dp(4), dp(5), dp(4), dp(5))
             })
