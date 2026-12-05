@@ -16,8 +16,8 @@ object FreeCloudTranslator {
         require(text.length <= 12000) { "Text is too long for one free request" }
         return when (engine) {
             0 -> googleWeb(text)
-            1 -> myMemory(text)
-            else -> lingva(text)
+            1 -> bingWeb(text)
+            else -> myMemory(text)
         }.trim().also { require(it.isNotBlank()) { "Empty translation" } }
     }
 
@@ -46,6 +46,28 @@ object FreeCloudTranslator {
                 append(chunk.optString(0))
             }
         }
+    }
+
+
+    private fun bingWeb(text: String): String {
+        val connection = URL("https://www.bing.com/ttranslatev3?isVertical=1&IG=0&IID=translator.5028.1").openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 15000
+        connection.readTimeout = 25000
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0")
+        connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+        connection.setRequestProperty("Origin", "https://www.bing.com")
+        connection.setRequestProperty("Referer", "https://www.bing.com/translator")
+        connection.doOutput = true
+        val body = "fromLang=auto&to=ar&text=" + URLEncoder.encode(text, "UTF-8")
+        return try {
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (code !in 200..299) throw IllegalStateException("Bing HTTP $code")
+            JSONArray(response).getJSONObject(0).getJSONArray("translations").getJSONObject(0).getString("text")
+        } finally { connection.disconnect() }
     }
 
     private fun myMemory(text: String): String {
