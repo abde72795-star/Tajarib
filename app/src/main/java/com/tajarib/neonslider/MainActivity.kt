@@ -190,7 +190,7 @@ class MainActivity : Activity() {
         }
         val themeRow=LinearLayout(this).apply { gravity=Gravity.END }
         themeRow.addView(themeButton,LinearLayout.LayoutParams(dp(52),dp(44)))
-        c.addView(themeRow)
+        c.addView(themeRow,0)
         c.addView(label("أنا هنا لأرتّب يومك وأساعدك ✨", 15f, muted))
         val welcome = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = shape(cardColor, 25)
