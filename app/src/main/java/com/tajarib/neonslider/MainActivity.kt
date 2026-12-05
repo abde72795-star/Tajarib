@@ -367,7 +367,7 @@ class MainActivity : Activity() {
             toast("انتظري انتهاء فحص النص أولًا.")
             return
         }
-        val providers = arrayOf("Google Translate · مجاني", "MyMemory · مجاني", "Lingva · مجاني")
+        val providers = arrayOf("Google Translate · مجاني", "Bing Translator · مجاني", "MyMemory · مجاني")
         AlertDialog.Builder(this)
             .setTitle("اختاري محرك الترجمة")
             .setItems(providers) { _, which -> translateOverImage(sourceText, which) }
@@ -393,7 +393,7 @@ class MainActivity : Activity() {
             tag = "translation_overlay"
             elevation = dp(12).toFloat()
         }
-        overlay.addView(label("الترجمة · ${arrayOf("Google", "MyMemory", "Lingva")[engine]}", 14f, Color.rgb(236,116,166), true))
+        overlay.addView(label("الترجمة · ${arrayOf("Google", "Bing", "MyMemory")[engine]}", 14f, Color.rgb(236,116,166), true))
         val output = TextView(this).apply {
             text = "جارٍ ترجمة النص المستخرج…"
             textSize = 15f
