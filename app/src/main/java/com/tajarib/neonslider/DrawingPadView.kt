@@ -199,15 +199,19 @@ class DrawingPadView(context: Context) : View(context) {
                 invalidate(); return true
             }
             MotionEvent.ACTION_POINTER_UP -> {
-                if (pendingTwoFingerUndo && !twoFingerMoved &&
-                    event.eventTime - twoFingerStart < 500 && !scaleDetector.isInProgress) undo()
-                pendingTwoFingerUndo = false
-                twoFingerMoved = false
+                // Decide only after the final finger is lifted.
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (!pendingTwoFingerUndo && !scaling) activePath?.let { strokes += Stroke(it, activeColor, brushWidth, activeBrush); undoHistory.add("stroke" to strokes.lastIndex) }
-                activePath = null; pendingTwoFingerUndo = false; invalidate(); performClick(); return true
+                val wasTwoFingerTap = pendingTwoFingerUndo && !twoFingerMoved &&
+                    event.eventTime - twoFingerStart < 500 && !scaleDetector.isInProgress && !scaling
+                if (wasTwoFingerTap) {
+                    undo()
+                } else if (!pendingTwoFingerUndo && !scaling) {
+                    activePath?.let { strokes += Stroke(it, activeColor, brushWidth, activeBrush); undoHistory.add("stroke" to strokes.lastIndex) }
+                }
+                activePath = null; pendingTwoFingerUndo = false; twoFingerMoved = false
+                invalidate(); performClick(); return true
             }
             MotionEvent.ACTION_CANCEL -> { activePath = null; pendingTwoFingerUndo = false; invalidate(); return true }
         }
