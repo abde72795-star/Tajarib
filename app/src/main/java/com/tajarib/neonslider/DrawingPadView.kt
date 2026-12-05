@@ -42,8 +42,8 @@ class DrawingPadView(context: Context) : View(context) {
             val old = scale
             scale = (scale * detector.scaleFactor).coerceIn(0.5f, 6f)
             val ratio = scale / old
-            panX = detector.focusX - (detector.focusX - panX) * ratio
-            panY = detector.focusY - (detector.focusY - panY) * ratio
+            panX = detector.focusX - width / 2f - (detector.focusX - panX - width / 2f) * ratio
+            panY = detector.focusY - height / 2f - (detector.focusY - panY - height / 2f) * ratio
             invalidate(); return true
         }
         override fun onScaleEnd(detector: ScaleGestureDetector) { post { scaling = false } }
@@ -150,8 +150,10 @@ class DrawingPadView(context: Context) : View(context) {
                         twoFingerMoved = true
                         pendingTwoFingerUndo = false
                     }
-                    panX += cx - lastCentroidX
-                    panY += cy - lastCentroidY
+                    if (!scaleDetector.isInProgress) {
+                        panX += cx - lastCentroidX
+                        panY += cy - lastCentroidY
+                    }
                     lastCentroidX = cx; lastCentroidY = cy
                     invalidate()
                     return true
