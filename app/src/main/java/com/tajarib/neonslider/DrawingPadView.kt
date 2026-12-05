@@ -24,6 +24,11 @@ class DrawingPadView(context: Context) : View(context) {
     private var smoothX = 0f
     private var smoothY = 0f
     private var scale = 1f
+    private var panX = 0f
+    private var panY = 0f
+    private var twoFingerMoved = false
+    private var lastCentroidX = 0f
+    private var lastCentroidY = 0f
     private var pendingTwoFingerUndo = false
     private var twoFingerStart = 0L
     private var twoFingerX = 0f
@@ -33,7 +38,11 @@ class DrawingPadView(context: Context) : View(context) {
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean { scaling = true; pendingTwoFingerUndo = false; return true }
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            scale = (scale * detector.scaleFactor).coerceIn(0.5f, 4f)
+            val old = scale
+            scale = (scale * detector.scaleFactor).coerceIn(0.5f, 6f)
+            val ratio = scale / old
+            panX = detector.focusX - (detector.focusX - panX) * ratio
+            panY = detector.focusY - (detector.focusY - panY) * ratio
             invalidate(); return true
         }
         override fun onScaleEnd(detector: ScaleGestureDetector) { post { scaling = false } }
@@ -66,9 +75,10 @@ class DrawingPadView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        drawPaper(canvas)
         val save = canvas.save()
+        canvas.translate(panX, panY)
         canvas.scale(scale, scale, width / 2f, height / 2f)
+        drawPaper(canvas)
         // CLEAR erases only the drawing layer, revealing the selected page beneath it.
         val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
         strokes.forEach { drawStroke(canvas, it) }
@@ -116,16 +126,29 @@ class DrawingPadView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (event.pointerCount == 2) {
-                    pendingTwoFingerUndo = true; twoFingerStart = event.eventTime
-                    twoFingerX = event.getX(0); twoFingerY = event.getY(0)
+                    pendingTwoFingerUndo = true
+                    twoFingerMoved = false
+                    twoFingerStart = event.eventTime
+                    twoFingerX = (event.getX(0) + event.getX(1)) / 2f
+                    twoFingerY = (event.getY(0) + event.getY(1)) / 2f
+                    lastCentroidX = twoFingerX
+                    lastCentroidY = twoFingerY
                     activePath = null
                 }
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 if (event.pointerCount >= 2) {
-                    if (abs(event.getX(0)-twoFingerX) + abs(event.getY(0)-twoFingerY) > 18f) movedDuringGesture = true
-                    if (scaleDetector.isInProgress) pendingTwoFingerUndo = false
+                    val cx = (event.getX(0) + event.getX(1)) / 2f
+                    val cy = (event.getY(0) + event.getY(1)) / 2f
+                    if (abs(cx-twoFingerX) + abs(cy-twoFingerY) > 12f || scaleDetector.isInProgress) {
+                        twoFingerMoved = true
+                        pendingTwoFingerUndo = false
+                    }
+                    panX += cx - lastCentroidX
+                    panY += cy - lastCentroidY
+                    lastCentroidX = cx; lastCentroidY = cy
+                    invalidate()
                     return true
                 }
                 if (activePath == null) return true
@@ -139,8 +162,10 @@ class DrawingPadView(context: Context) : View(context) {
                 invalidate(); return true
             }
             MotionEvent.ACTION_POINTER_UP -> {
-                if (pendingTwoFingerUndo && event.eventTime - twoFingerStart < 320 && !movedDuringGesture && !scaling) undo()
+                if (pendingTwoFingerUndo && !twoFingerMoved &&
+                    event.eventTime - twoFingerStart < 350 && !scaleDetector.isInProgress) undo()
                 pendingTwoFingerUndo = false
+                twoFingerMoved = false
                 return true
             }
             MotionEvent.ACTION_UP -> {
@@ -153,7 +178,8 @@ class DrawingPadView(context: Context) : View(context) {
     }
 
     private fun toDocument(x: Float, y: Float): Pair<Float, Float> =
-        Pair((x - width / 2f) / scale + width / 2f, (y - height / 2f) / scale + height / 2f)
+        Pair((x - panX - width / 2f) / scale + width / 2f,
+             (y - panY - height / 2f) / scale + height / 2f)
 
     override fun performClick(): Boolean { super.performClick(); return true }
 
