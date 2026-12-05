@@ -637,6 +637,11 @@ class MainActivity : Activity() {
             runOnUiThread {
                 scan.stop()
                 val pair = result.getOrNull()
+                if (result.isFailure) {
+                    status.text = "تعذّر تشغيل الفحص المحلي: " + (result.exceptionOrNull()?.localizedMessage ?: "خطأ في محرك التعرف")
+                    status.setOnClickListener { startOcr(doc,status,scan,true) }
+                    return@runOnUiThread
+                }
                 if (pair != null && pair.first.isNotBlank()) {
                     db.saveOcr(doc.id, pair.first, pair.second)
                     status.text = "اكتمل فحص النص · الثقة ${pair.second}% · اضغطي لعرضه"
@@ -658,7 +663,7 @@ class MainActivity : Activity() {
                             }.show()
                     }
                 } else {
-                    status.text = "تعذّر استخراج نص واضح من هذه الصورة."
+                    status.text = "اكتمل الفحص المحلي، لكن لم يظهر نص واضح. جرّبي صورة أوضح أو قرّبي الجزء المطلوب."
                     status.setOnClickListener { startOcr(doc, status, scan) }
                 }
             }
@@ -699,7 +704,7 @@ class MainActivity : Activity() {
                                 .setNegativeButton("إغلاق",null).show()
                         }
                     }
-                }.onFailure { status.text="تعذّر فحص المنطقة. حاولي مجددًا." }
+                }.onFailure { status.text="تعذّر الفحص المحلي للمنطقة: "+(it.localizedMessage ?: "خطأ في محرك OCR") }
             }
         }.start()
     }
@@ -1009,9 +1014,20 @@ class MainActivity : Activity() {
                 .setPositiveButton("تم") { _,_ -> pad.setWidth(seek.progress+2f) }.show()
         }
         tool(second, "كتابة نص") {
-            val editor=EditText(this).apply { hint="اكتبي النص هنا"; minLines=2 }
-            AlertDialog.Builder(this).setTitle("إضافة كتابة").setView(editor)
-                .setNegativeButton("إلغاء",null).setPositiveButton("إضافة") { _,_ -> pad.addText(editor.text.toString()) }.show()
+            val editor=EditText(this).apply { hint="اكتبي النص هنا"; minLines=2; textSize=17f }
+            val size=android.widget.SeekBar(this).apply { max=90;progress=16 }
+            val font=Spinner(this).apply {
+                adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,listOf("عادي","عريض","مائل","عريض ومائل"))
+            }
+            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),0) }
+            panel.addView(editor)
+            panel.addView(label("حجم الكتابة",12f,muted,true))
+            panel.addView(size)
+            panel.addView(label("شكل الخط",12f,muted,true))
+            panel.addView(font)
+            AlertDialog.Builder(this).setTitle("إضافة نص قابل للتحريك والتكبير")
+                .setView(panel).setNegativeButton("إلغاء",null)
+                .setPositiveButton("إضافة") { _,_ -> pad.addText(editor.text.toString(),(14+size.progress).toFloat(),font.selectedItemPosition) }.show()
         }
         val third=row()
         tool(third,"حفظ") {
