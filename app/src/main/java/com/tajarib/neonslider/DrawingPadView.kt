@@ -8,7 +8,7 @@ import android.view.View
 import kotlin.math.abs
 
 class DrawingPadView(context: Context) : View(context) {
-    enum class Brush { PEN, PENCIL, MARKER, SOFT, ERASER }
+    enum class Brush { PEN, PENCIL, MARKER, SOFT, ERASER, ERASER_SOFT, ERASER_BLOCK }
     enum class Paper { BLANK, GRID, DOTS, LINES }
     private data class Stroke(val path: Path, val color: Int, val width: Float, val brush: Brush)
     private data class NoteText(val value: String, val x: Float, val y: Float, val color: Int, val size: Float, val fontStyle: Int)
@@ -63,7 +63,7 @@ class DrawingPadView(context: Context) : View(context) {
         invalidate()
     }
     fun clear() { strokes.clear(); texts.clear(); activePath = null; invalidate() }
-    fun setColor(color: Int) { activeColor = color; if (activeBrush == Brush.ERASER) activeBrush = Brush.PEN; invalidate() }
+    fun setColor(color: Int) { activeColor = color; if (activeBrush == Brush.ERASER || activeBrush == Brush.ERASER_SOFT || activeBrush == Brush.ERASER_BLOCK) activeBrush = Brush.PEN; invalidate() }
     fun availableColors() = colors.copyOf()
     fun setBrush(brush: Brush) { activeBrush = brush }
     fun setWidth(width: Float) { brushWidth = width.coerceIn(1.5f, 42f) }
@@ -108,9 +108,11 @@ class DrawingPadView(context: Context) : View(context) {
         paint.strokeWidth = stroke.width
         paint.alpha = when (stroke.brush) { Brush.MARKER -> 105; Brush.SOFT -> 150; else -> 255 }
         paint.maskFilter = if (stroke.brush == Brush.SOFT) BlurMaskFilter(stroke.width * .65f, BlurMaskFilter.Blur.NORMAL) else null
-        paint.xfermode = if (stroke.brush == Brush.ERASER) PorterDuffXfermode(PorterDuff.Mode.CLEAR) else null
+        paint.xfermode = if (stroke.brush in listOf(Brush.ERASER, Brush.ERASER_SOFT, Brush.ERASER_BLOCK)) PorterDuffXfermode(PorterDuff.Mode.CLEAR) else null
+        if (stroke.brush == Brush.ERASER_SOFT) paint.maskFilter = BlurMaskFilter(stroke.width, BlurMaskFilter.Blur.NORMAL)
+        if (stroke.brush == Brush.ERASER_BLOCK) { paint.strokeCap = Paint.Cap.SQUARE; paint.strokeJoin = Paint.Join.BEVEL }
         canvas.drawPath(stroke.path, paint)
-        paint.xfermode = null; paint.maskFilter = null; paint.alpha = 255
+        paint.xfermode = null; paint.maskFilter = null; paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND; paint.alpha = 255
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
