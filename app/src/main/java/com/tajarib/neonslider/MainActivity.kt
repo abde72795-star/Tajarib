@@ -1122,16 +1122,26 @@ class MainActivity : Activity() {
         if(cards.isEmpty()) c.addView(spaced(label("اصنعي بطاقات صغيرة للمراجعة السريعة 🩷",14f,muted),18))
         val grid=android.widget.GridLayout(this).apply { columnCount=2; useDefaultMargins=true }
         cards.forEach { item ->
+            var flipped=false
             val tile=LinearLayout(this).apply {
-                orientation=LinearLayout.VERTICAL; background=shape(cardColor,22); elevation=dp(3).toFloat()
-                setPadding(dp(11),dp(12),dp(11),dp(10)); isClickable=true; isFocusable=true
-                setOnClickListener {
-                    AlertDialog.Builder(this@MainActivity).setTitle(item.front).setMessage(item.back)
-                        .setPositiveButton("إغلاق",null).setNeutralButton("تعديل") { _,_ -> editFlashcard(item) }.show()
+                orientation=LinearLayout.VERTICAL
+                background=android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if(darkMode()) Color.rgb(25,22,31) else Color.rgb(239,250,248))
+                    cornerRadius=dp(24).toFloat()
+                    setStroke(dp(1),if(darkMode()) Color.rgb(89,62,91) else Color.rgb(173,221,214))
                 }
+                elevation=dp(4).toFloat();setPadding(dp(12),dp(12),dp(12),dp(11));isClickable=true;isFocusable=true
             }
-            tile.addView(ImageView(this).apply { setImageResource(R.drawable.ic_fluffy_cards); scaleType=ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(42),dp(42)))
-            tile.addView(label(item.front,14f,ink,true).apply { maxLines=3; setPadding(0,dp(6),0,dp(8)) })
+            tile.addView(ImageView(this).apply { setImageResource(R.drawable.ic_fluffy_cards);scaleType=ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(46),dp(46)))
+            val face=label(item.front,14f,ink,true).apply { maxLines=5;setPadding(0,dp(9),0,dp(7)) }
+            tile.addView(face)
+            tile.addView(label("اضغطي لقلب البطاقة",10f,Color.rgb(72,174,164),true))
+            tile.setOnClickListener {
+                flipped=!flipped
+                face.text=if(flipped) item.back else item.front
+                tile.findViewWithTag<TextView>("flip_hint")?.text=if(flipped) "الإجابة · اضغطي للعودة" else "اضغطي لقلب البطاقة"
+            }
+            tile.getChildAt(2).tag="flip_hint"
             tile.addView(button("⋯") {
                 AlertDialog.Builder(this@MainActivity).setItems(arrayOf("عرض الإجابة","تعديل","حذف")) { _,which ->
                     when(which) {
@@ -1142,7 +1152,7 @@ class MainActivity : Activity() {
                 }.show()
             })
             grid.addView(tile,android.widget.GridLayout.LayoutParams().apply {
-                width=0; height=dp(165); columnSpec=android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f)
+                width=0; height=dp(188); columnSpec=android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f)
                 setMargins(dp(4),dp(5),dp(4),dp(5))
             })
         }
