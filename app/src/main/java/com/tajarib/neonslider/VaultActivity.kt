@@ -17,6 +17,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.*
+import android.widget.MediaController
+import android.graphics.Matrix
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -237,47 +239,28 @@ class VaultActivity : Activity() {
                 setOnClickListener { returnToGrid() }
             })
             if (mime.startsWith("video/")) {
-                val player = VideoView(this); video = player
-                root.addView(player, LinearLayout.LayoutParams(-1, 0, 1f))
-                val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12),dp(5),dp(12),dp(8)) }
-                val seek = SeekBar(this)
-                val clock = TextView(this).apply { setTextColor(Color.WHITE); gravity = Gravity.CENTER; text = "00:00 / 00:00" }
-                val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
-                val back = Button(this).apply { text = "−10 ث" }
-                val play = Button(this).apply { text = "إيقاف مؤقت" }
-                val forward = Button(this).apply { text = "+10 ث" }
-                actions.addView(back); actions.addView(play); actions.addView(forward)
-                controls.addView(clock); controls.addView(seek); controls.addView(actions)
-                root.addView(controls)
-                player.setVideoPath(temp.absolutePath)
-                player.setOnPreparedListener { media ->
-                    media.isLooping = false
-                    seek.max = media.duration.coerceAtLeast(1)
-                    player.start()
-                    play.text = "إيقاف مؤقت"
-                    clock.text = "00:00 / " + formatTime(media.duration)
-                    seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                        override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
-                            if (fromUser) player.seekTo(value)
-                            clock.text = formatTime(if (fromUser) value else player.currentPosition) + " / " + formatTime(media.duration)
-                        }
-                        override fun onStartTrackingTouch(sb: SeekBar?) {}
-                        override fun onStopTrackingTouch(sb: SeekBar?) {}
-                    })
-                    val updater = object : Runnable {
-                        override fun run() {
-                            if (video === player && player.isPlaying) {
-                                if (!seek.isPressed) seek.progress = player.currentPosition
-                                clock.text = formatTime(player.currentPosition) + " / " + formatTime(media.duration)
-                            }
-                            if (video === player) seek.postDelayed(this, 400)
-                        }
+                val player=VideoView(this); video=player
+                root.addView(player,LinearLayout.LayoutParams(-1,0,1f))
+                val controller=MediaController(this).apply { setAnchorView(player) }
+                player.setMediaController(controller)
+                val speed=Button(this).apply {
+                    text="السرعة 1.0×"; isAllCaps=false
+                    setOnClickListener {
+                        val values=floatArrayOf(.5f,.75f,1f,1.25f,1.5f,2f)
+                        val labels=arrayOf("0.5×","0.75×","1.0×","1.25×","1.5×","2.0×")
+                        AlertDialog.Builder(this@VaultActivity).setTitle("سرعة التشغيل").setItems(labels){_,which->
+                            if(android.os.Build.VERSION.SDK_INT>=23) runCatching { player.setPlaybackParams(player.playbackParams.setSpeed(values[which])) }
+                            text="السرعة "+labels[which]
+                        }.show()
                     }
-                    seek.post(updater)
                 }
-                back.setOnClickListener { player.seekTo((player.currentPosition-10000).coerceAtLeast(0)) }
-                forward.setOnClickListener { player.seekTo((player.currentPosition+10000).coerceAtMost(player.duration)) }
-                play.setOnClickListener { if (player.isPlaying) { player.pause(); play.text="تشغيل" } else { player.start(); play.text="إيقاف مؤقت" } }
+                root.addView(speed,LinearLayout.LayoutParams(-1,dp(46)))
+                player.setOnPreparedListener { media ->
+                    media.isLooping=false
+                    player.start()
+                    controller.show(3500)
+                }
+                player.setVideoPath(temp.absolutePath)
             } else {
                 val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
                 BitmapFactory.decodeFile(temp.absolutePath,bounds)
@@ -290,44 +273,56 @@ class VaultActivity : Activity() {
                     setImageBitmap(shown)
                     isClickable = true
                 }
-                var lastX = 0f; var lastY = 0f
-                val detector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                    override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
-                        val next = (image.scaleX * detector.scaleFactor).coerceIn(1f, 6f)
-                        image.scaleX = next; image.scaleY = next
-                        return true
+                val matrix=Matrix()
+                var baseScale=1f
+                var previousX=0f;var previousY=0f;var previousSpan=0f
+                image.scaleType=ImageView.ScaleType.MATRIX
+                image.post {
+                    baseScale=minOf(image.width.toFloat()/shown.width,image.height.toFloat()/shown.height)
+                    matrix.setScale(baseScale,baseScale)
+                    matrix.postTranslate((image.width-shown.width*baseScale)/2f,(image.height-shown.height*baseScale)/2f)
+                    image.imageMatrix=matrix
+                }
+                val detector=android.view.ScaleGestureDetector(this,object:android.view.ScaleGestureDetector.SimpleOnScaleGestureListener(){
+                    override fun onScale(d:android.view.ScaleGestureDetector):Boolean{
+                        matrix.postScale(d.scaleFactor,d.scaleFactor,d.focusX,d.focusY)
+                        image.imageMatrix=matrix;return true
                     }
                 })
-                image.setOnTouchListener { v, event ->
+                image.setOnTouchListener { v,event ->
                     detector.onTouchEvent(event)
-                    when (event.actionMasked) {
-                        android.view.MotionEvent.ACTION_DOWN -> { lastX=event.x; lastY=event.y }
-                        android.view.MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1 && image.scaleX > 1f) {
-                            image.translationX += event.x-lastX; image.translationY += event.y-lastY
-                            lastX=event.x; lastY=event.y
+                    when(event.actionMasked){
+                        android.view.MotionEvent.ACTION_DOWN->{previousX=event.x;previousY=event.y;previousSpan=0f}
+                        android.view.MotionEvent.ACTION_POINTER_DOWN->{previousX=(event.getX(0)+event.getX(1))/2f;previousY=(event.getY(0)+event.getY(1))/2f}
+                        android.view.MotionEvent.ACTION_MOVE->{
+                            if(event.pointerCount>=2){
+                                val cx=(event.getX(0)+event.getX(1))/2f;val cy=(event.getY(0)+event.getY(1))/2f
+                                val span=kotlin.math.hypot(event.getX(0)-event.getX(1),event.getY(0)-event.getY(1))
+                                if(previousSpan>0f && !detector.isInProgress){matrix.postTranslate(cx-previousX,cy-previousY);image.imageMatrix=matrix}
+                                previousX=cx;previousY=cy;previousSpan=span
+                            }else if(event.pointerCount==1){
+                                val values=FloatArray(9);matrix.getValues(values)
+                                if(values[Matrix.MSCALE_X]>baseScale*1.01f){matrix.postTranslate(event.x-previousX,event.y-previousY);image.imageMatrix=matrix}
+                                previousX=event.x;previousY=event.y
+                            }
                         }
-                        android.view.MotionEvent.ACTION_UP -> v.performClick()
-                    }
-                    true
+                        android.view.MotionEvent.ACTION_POINTER_UP->{previousSpan=0f}
+                        android.view.MotionEvent.ACTION_UP->{v.performClick()}
+                    };true
                 }
                 root.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
                 val tools = LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
-                tools.addView(Button(this).apply { text="تدوير ↻"; setOnClickListener { image.rotation=(image.rotation+90f)%360f } })
-                tools.addView(Button(this).apply { text="قص ✂"; setOnClickListener {
-                    val amount=SeekBar(this@VaultActivity).apply { max=50; progress=32 }
-                    val box=LinearLayout(this@VaultActivity).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(8),dp(18),0) }
-                    box.addView(TextView(this@VaultActivity).apply { text="حرّكي المؤشر لتحديد مساحة القص"; setTextColor(ink); gravity=Gravity.CENTER })
-                    box.addView(amount)
-                    AlertDialog.Builder(this@VaultActivity).setTitle("قص الصورة").setView(box)
-                        .setNegativeButton("إلغاء",null).setPositiveButton("تطبيق") { _,_ ->
-                            val fraction=(50+amount.progress)/100f
-                            val w=(shown.width*fraction).toInt().coerceAtLeast(1); val h=(shown.height*fraction).toInt().coerceAtLeast(1)
-                            val x=(shown.width-w)/2; val y=(shown.height-h)/2
-                            val cropped=Bitmap.createBitmap(shown,x,y,w,h)
-                            if (shown !== bitmap) shown.recycle()
-                            shown=cropped; image.setImageBitmap(shown); image.scaleX=1f; image.scaleY=1f; image.translationX=0f; image.translationY=0f
-                        }.show()
+                tools.addView(Button(this).apply { text="تدوير ↻"; setOnClickListener {
+                    val transformed=Bitmap.createBitmap(shown,0,0,shown.width,shown.height,Matrix().apply { postRotate(90f) },true)
+                    if(shown!==bitmap) shown.recycle()
+                    shown=transformed;image.setImageBitmap(shown);image.scaleType=ImageView.ScaleType.FIT_CENTER
+                    matrix.reset();baseScale=1f
                 } })
+                tools.addView(Button(this).apply { text="قص"; setOnClickListener { showCropEditor(shown) { cropped ->
+                    if(shown!==bitmap) shown.recycle()
+                    shown=cropped;image.setImageBitmap(shown);image.scaleType=ImageView.ScaleType.FIT_CENTER
+                    matrix.reset();baseScale=1f
+                } } })
                 tools.addView(Button(this).apply { text="حفظ التعديل"; setOnClickListener {
                     runCatching {
                         val transformed=if (image.rotation % 360f != 0f) Bitmap.createBitmap(shown,0,0,shown.width,shown.height,android.graphics.Matrix().apply { postRotate(image.rotation) },true) else shown
