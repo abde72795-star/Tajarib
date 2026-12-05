@@ -242,10 +242,14 @@ class MainActivity : Activity() {
             Triple(R.drawable.ic_fluffy_cards,"بطاقات المراجعة") { flashcards() },
             Triple(R.drawable.ic_fluffy_calendar,"التقويم والاختبارات") { calendar() },
             Triple(R.drawable.ic_fluffy_book,"جدولي الدراسي") { timetable() },
-            Triple(R.drawable.ic_fluffy_draw,"مساحة الرسم") { drawing() }
+            Triple(R.drawable.ic_fluffy_draw,"مساحة الرسم") { drawing() },
+            Triple(R.drawable.ic_fluffy_gallery,"ذكريات") { memories() }
         )
-        destinations.forEach { (icon,title,action) ->
+        val homePrefs=getSharedPreferences("home_tiles",MODE_PRIVATE)
+        val hidden=homePrefs.getStringSet("hidden",emptySet()).orEmpty()
+        destinations.filter { it.second !in hidden }.forEach { (icon,title,action) ->
             val tile=LinearLayout(this).apply {
+                tag=title
                 orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
                 background=android.graphics.drawable.GradientDrawable().apply {
                     setColor(cardColor); cornerRadius=dp(25).toFloat()
@@ -253,6 +257,10 @@ class MainActivity : Activity() {
                 }
                 elevation=dp(4).toFloat(); setPadding(dp(10),dp(12),dp(10),dp(10))
                 isClickable=true; isFocusable=true; setOnClickListener { action() }
+                setOnLongClickListener {
+                    homePrefs.edit().putStringSet("hidden",homePrefs.getStringSet("hidden",emptySet()).orEmpty()+title).apply()
+                    home(); true
+                }
                 setOnTouchListener { v,e ->
                     if(e.actionMasked==android.view.MotionEvent.ACTION_DOWN) v.animate().scaleX(.96f).scaleY(.96f).setDuration(75).start()
                     if(e.actionMasked==android.view.MotionEvent.ACTION_UP || e.actionMasked==android.view.MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
@@ -277,7 +285,44 @@ class MainActivity : Activity() {
                 setMargins(dp(5),dp(5),dp(5),dp(5))
             })
         }
+        val search=EditText(this).apply {
+            hint="ابحثي في هذه الشبكة…"; singleLine=true; textSize=14f
+            setPadding(dp(16),dp(10),dp(16),dp(10)); background=shape(cardColor,22)
+            addTextChangedListener(object:android.text.TextWatcher {
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) {
+                    val query=s?.toString()?.trim().orEmpty()
+                    for(i in 0 until menu.childCount) {
+                        val tile=menu.getChildAt(i)
+                        val title=(tile.tag as? String).orEmpty()
+                        tile.visibility=if(title.contains(query,ignoreCase=true)) View.VISIBLE else View.GONE
+                    }
+                }
+                override fun afterTextChanged(s:android.text.Editable?) {}
+            })
+        }
+        c.addView(spaced(search,10))
         c.addView(menu)
+        val manage=button("＋  إضافة أو استعادة أيقونة") {
+            val hiddenNow=homePrefs.getStringSet("hidden",emptySet()).orEmpty().toList()
+            val options=hiddenNow+listOf("إنشاء أيقونة جديدة")
+            AlertDialog.Builder(this).setTitle("ترتيب الواجهة").setItems(options.toTypedArray()) { _,which ->
+                if(which<hiddenNow.size) {
+                    homePrefs.edit().putStringSet("hidden",hiddenNow.toSet()-hiddenNow[which]).apply();home()
+                } else {
+                    val name=EditText(this).apply { hint="اسم الأيقونة";setSingleLine(true) }
+                    AlertDialog.Builder(this).setTitle("أيقونة جديدة").setView(name)
+                        .setNegativeButton("إلغاء",null).setPositiveButton("إضافة") { _,_ ->
+                            val value=name.text.toString().trim()
+                            if(value.isNotEmpty()) { homePrefs.edit().putString("custom_name",value).putBoolean("custom_visible",true).apply();home() }
+                        }.show()
+                }
+            }.show()
+        }
+        c.addView(spaced(manage,10))
+        val customName=homePrefs.getString("custom_name",null)
+        if(homePrefs.getBoolean("custom_visible",false) && !customName.isNullOrBlank())
+            c.addView(spaced(button("✿  $customName") { notes() },8))
         setContentView(root)
         atHome = true
     }
