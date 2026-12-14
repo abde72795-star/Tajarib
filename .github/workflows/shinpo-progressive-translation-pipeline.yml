@@ -33,6 +33,12 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Validate patch script syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile .github/scripts/patch_shinpo_ocr_regions.py .github/scripts/patch_shinpo_progressive_pipeline.py
+
       - name: Apply the original OCR region accuracy patch
         shell: bash
         run: |
