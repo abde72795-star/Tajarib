@@ -1,0 +1,1 @@
+Trigger a fresh build after adding an Android API < 30 logging fallback for llama.cpp's ai_should_log().
