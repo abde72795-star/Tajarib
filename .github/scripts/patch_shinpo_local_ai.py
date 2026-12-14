@@ -603,7 +603,7 @@ d = read(p)
 d = d.replace("import java.io.IOException\n", "import java.io.IOException\nimport java.io.RandomAccessFile\n", 1)
 old = """    fun installedFile(id: String): File? {
         val spec = model(id) ?: return null
-        return File(dir, "DOLLAR{spec.id}.gguf").takeIf { it.isFile && it.length() >= spec.minimumBytes }
+        return File(dir, "${spec.id}.gguf").takeIf { it.isFile && it.length() >= spec.minimumBytes }
     }
 """
 new = """    private fun hasGgufMagic(file: File): Boolean = try {
@@ -618,7 +618,7 @@ new = """    private fun hasGgufMagic(file: File): Boolean = try {
 
     fun installedFile(id: String): File? {
         val spec = model(id) ?: return null
-        return File(dir, "DOLLAR{spec.id}.gguf").takeIf {
+        return File(dir, "${spec.id}.gguf").takeIf {
             it.isFile && it.length() >= spec.minimumBytes && hasGgufMagic(it)
         }
     }
@@ -675,7 +675,7 @@ class LocalLlmRuntime(context: Context, private val models: LocalModelManager) {
                     native.cleanUp()
                 } catch (error: Exception) {
                     loadedId = null
-                    throw IOException("Could not reset the local inference engine: DOLLAR{error.message}", error)
+                    throw IOException("Could not reset the local inference engine: ${error.message}", error)
                 }
                 loadedId = null
             }
@@ -692,9 +692,9 @@ class LocalLlmRuntime(context: Context, private val models: LocalModelManager) {
                 val loadStarted = SystemClock.elapsedRealtime()
                 native.loadModel(file.absolutePath)
                 loadedId = id
-                Log.i(TAG, "Loaded model=$id bytes=DOLLAR{file.length()} in DOLLAR{SystemClock.elapsedRealtime() - loadStarted}ms")
+                Log.i(TAG, "Loaded model=$id bytes=${file.length()} in ${SystemClock.elapsedRealtime() - loadStarted}ms")
             } else if (state !is InferenceEngine.State.ModelReady || loadedId != id) {
-                throw IllegalStateException("Local engine cannot use model=$id while in DOLLAR{state.javaClass.simpleName}.")
+                throw IllegalStateException("Local engine cannot use model=$id while in ${state.javaClass.simpleName}.")
             }
 
             val started = SystemClock.elapsedRealtime()
@@ -706,18 +706,18 @@ class LocalLlmRuntime(context: Context, private val models: LocalModelManager) {
                 }
                 Log.i(
                     TAG,
-                    "Inference ok model=$id inputChars=DOLLAR{user.length} outputChars=DOLLAR{output.length} elapsedMs=DOLLAR{SystemClock.elapsedRealtime() - started}",
+                    "Inference ok model=$id inputChars=${user.length} outputChars=${output.length} elapsedMs=${SystemClock.elapsedRealtime() - started}",
                 )
                 output
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.e(TAG, "Inference failed model=$id state=DOLLAR{native.state.value.javaClass.simpleName}", error)
+                Log.e(TAG, "Inference failed model=$id state=${native.state.value.javaClass.simpleName}", error)
                 if (native.state.value is InferenceEngine.State.Error) {
                     runCatching { native.cleanUp() }
                     loadedId = null
                 }
-                throw IOException("Local Qwen inference failed: DOLLAR{error.message ?: error.javaClass.simpleName}", error)
+                throw IOException("Local Qwen inference failed: ${error.message ?: error.javaClass.simpleName}", error)
             }
         }
     }
@@ -756,7 +756,7 @@ class LocalLlmRuntime(context: Context, private val models: LocalModelManager) {
         const val INIT_TIMEOUT_MS = 120_000L
     }
 }
-'''.replaceAll("DOLLAR{","$"+"{"))
+''')
 
 # Surface JNI inference failures instead of returning an empty Flow and leaving a stuck state.
 p = "app/src/main/java/com/arm/aichat/internal/InferenceEngineImpl.kt"
@@ -871,7 +871,7 @@ new = """    val pageJpeg: ByteArray?,
 if d.count(old) != 1: raise SystemExit("TranslateRequest context-field anchor changed")
 d = d.replace(old, new, 1)
 old = """        if (effectiveEngine() == TranslationEngine.LOCAL_AI.id) {
-            return "\${TranslationEngine.LOCAL_AI.id}|\${localModels.selectedModelId()}|b\${preferences.batchSize().get()}|e\${preferences.epoch().get()}"
+            return "${TranslationEngine.LOCAL_AI.id}|${localModels.selectedModelId()}|b${preferences.batchSize().get()}|e${preferences.epoch().get()}"
         }
 """
 new = """        if (effectiveEngine() == TranslationEngine.LOCAL_AI.id) {
@@ -1016,7 +1016,7 @@ new = """                        }
                         }
                         if (localAi && unresolved.isNotEmpty()) {
                             throw PageTranslationException(
-                                "Local Qwen did not return valid target-language translations for \${unresolved.size} item(s) in this batch.",
+                                "Local Qwen did not return valid target-language translations for ${unresolved.size} item(s) in this batch.",
                             )
                         }
                     } catch (error: CancellationException) {
@@ -1024,7 +1024,7 @@ new = """                        }
                     } catch (error: Exception) {
                         if (localAi) {
                             throw PageTranslationException(
-                                "Local Qwen quality retry failed: \${error.message ?: error.javaClass.simpleName}",
+                                "Local Qwen quality retry failed: ${error.message ?: error.javaClass.simpleName}",
                                 error,
                             )
                         }
@@ -1040,7 +1040,7 @@ old = """            } catch (error: Exception) {
 new = """            } catch (error: Exception) {
                 if (localAi) {
                     throw PageTranslationException(
-                        "Local Qwen failed on this translation batch: \${error.message ?: error.javaClass.simpleName}",
+                        "Local Qwen failed on this translation batch: ${error.message ?: error.javaClass.simpleName}",
                         error,
                     )
                 }
@@ -1232,7 +1232,7 @@ class LocalModelsScreen : Screen() {
                             color = MaterialTheme.colorScheme.secondary,
                         )
                         Text(
-                            "المحرك الحالي: \${if (activeEngine == TranslationEngine.LOCAL_AI.id) "Qwen محلي" else activeEngine}",
+                            "المحرك الحالي: ${if (activeEngine == TranslationEngine.LOCAL_AI.id) "Qwen محلي" else activeEngine}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -1247,13 +1247,13 @@ class LocalModelsScreen : Screen() {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(model.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "\${model.parameterLabel} · \${model.quantization} · \${model.displaySize}",
+                                "${model.parameterLabel} · ${model.quantization} · ${model.displaySize}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.secondary,
                             )
                             if (ready && file != null) {
                                 Text(
-                                    "مثبّت · \${Formatter.formatFileSize(context, file.length())}",
+                                    "مثبّت · ${Formatter.formatFileSize(context, file.length())}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.secondary,
                                 )
@@ -1265,7 +1265,7 @@ class LocalModelsScreen : Screen() {
                             }
                             if (busy == model.id) {
                                 val value = progress[model.id]
-                                Text(if (value == null) "جارٍ تحميل/اختبار النموذج…" else "جارٍ التنزيل: \${(value * 100).toInt()}%")
+                                Text(if (value == null) "جارٍ تحميل/اختبار النموذج…" else "جارٍ التنزيل: ${(value * 100).toInt()}%")
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (!ready) {
@@ -1293,7 +1293,7 @@ class LocalModelsScreen : Screen() {
                                                         context.toast("تم التنزيل وتفعيل Qwen للترجمة")
                                                     } else {
                                                         refresh()
-                                                        context.toast("اكتمل تنزيل \${model.name}؛ اضغط تفعيل للترجمة")
+                                                        context.toast("اكتمل تنزيل ${model.name}؛ اضغط تفعيل للترجمة")
                                                     }
                                                 } catch (e: Exception) {
                                                     error = e.message ?: "فشل تنزيل النموذج"
@@ -1314,7 +1314,7 @@ class LocalModelsScreen : Screen() {
                                                     activate(model.id)
                                                     error = null
                                                     testResult = null
-                                                    context.toast("تم تفعيل \${model.name} كمحرك ترجمة")
+                                                    context.toast("تم تفعيل ${model.name} كمحرك ترجمة")
                                                 } catch (e: Exception) {
                                                     error = e.message ?: "تعذر تفعيل النموذج"
                                                 }
@@ -1345,11 +1345,11 @@ class LocalModelsScreen : Screen() {
                                                     val verdict = TranslationQualityGate.inspect("WELCOME!", output, "ar", "en")
                                                     if (!verdict.accepted) {
                                                         throw IllegalStateException(
-                                                            "وصل رد من النموذج لكنه لم يجتز فحص الترجمة العربية: \${verdict.reason}; output=\${output.take(120)}",
+                                                            "وصل رد من النموذج لكنه لم يجتز فحص الترجمة العربية: ${verdict.reason}; output=${output.take(120)}",
                                                         )
                                                     }
                                                     val elapsed = SystemClock.elapsedRealtime() - started
-                                                    testResult = "\${model.name}: $output · \${elapsed}ms"
+                                                    testResult = "${model.name}: $output · ${elapsed}ms"
                                                     context.toast("نجح اختبار Qwen الفعلي")
                                                 } catch (e: Exception) {
                                                     error = e.message ?: "فشل اختبار الترجمة المحلية"
@@ -1412,7 +1412,7 @@ class LocalModelsScreen : Screen() {
         }
     }
 }
-'''.replaceAll("DOLLAR{","$"+"{"))
+''')
 
 # A translation smoke-test result must pass the same target-script gate used by page rendering.
 write("app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/LocalTranslationModelSmokeTest.kt", r'''package eu.kanade.tachiyomi.ui.reader.translate
