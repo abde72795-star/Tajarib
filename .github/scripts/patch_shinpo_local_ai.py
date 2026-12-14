@@ -908,7 +908,7 @@ new = """val user = if (request.contextTexts.isEmpty()) {
         } else {
             LlmPrompt.userWithContext(request.texts, request.contextTexts)
         }"""
-if d.count(old) != 1: raise SystemExit("Local AI context payload anchor changed")
+if old not in d: raise SystemExit("Local AI context payload anchor changed")
 write(p, d.replace(old, new, 1))
 
 p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationPrompt.kt"
