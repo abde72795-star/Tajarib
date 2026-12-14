@@ -1,0 +1,1 @@
+Trigger fresh build after creating the llama.cpp license directory before copying its license.
