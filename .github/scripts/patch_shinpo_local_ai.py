@@ -1065,4 +1065,78 @@ write(p, d.replace(old, new, 1))
 
 print("Shinpo local Qwen context integration applied.")
 
+
+# Preserve native OCR detail in tall crops; the device's per-region pixel budget remains the hard cap.
+p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlanner.kt"
+d = read(p)
+d = d.replace("import kotlin.math.min\n", "import kotlin.math.min\nimport kotlin.math.sqrt\n", 1)
+anchor = """    /** Lines whose gap is within this many line heights belong to the same region. */
+"""
+method = """    /** Keeps native crop detail unless the device's per-region pixel budget requires downscaling. */
+    fun scaleFactor(
+        width: Int,
+        height: Int,
+        pixelBudget: Long,
+        targetMaxSide: Float = 2000f,
+        maxEnlarge: Float = 3f,
+    ): Float {
+        require(width > 0 && height > 0 && pixelBudget > 0L)
+        require(targetMaxSide > 0f && maxEnlarge > 0f)
+        val area = width.toLong() * height.toLong()
+        val budgetScale = sqrt(pixelBudget.toDouble() / area).toFloat()
+        val sideScale = targetMaxSide / max(width, height).toFloat()
+        return min(min(sideScale, maxEnlarge), budgetScale).coerceAtLeast(0.05f)
+    }
+
+"""
+if d.count(anchor) != 1: raise SystemExit("RegionPlanner scaleFactor insertion anchor changed")
+write(p, d.replace(anchor, method + anchor, 1))
+
+p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt"
+d = read(p)
+old = """            val longest = max(region.width(), region.height()).toFloat()
+            // Small lettering is enlarged up to 3x, never past the pixel budget of one region.
+            val budget = kotlin.math.sqrt(maxOcrRegionPixels.toDouble() / (region.width().toLong() * region.height())).toFloat()
+            val factor = min(min(REGION_TARGET_SIDE / longest, REGION_MAX_ENLARGE), budget).coerceAtLeast(0.05f)
+"""
+new = """            // Keep tall lettering at native size; resize only when the per-region pixel budget requires it.
+            val factor = RegionPlanner.scaleFactor(
+                region.width(),
+                region.height(),
+                maxOcrRegionPixels,
+                REGION_TARGET_SIDE,
+                REGION_MAX_ENLARGE,
+            )
+"""
+if d.count(old) != 1: raise SystemExit("PageTranslationService region scale anchor changed")
+if d.count("private const val REGION_TARGET_SIDE = 900f") != 1:
+    raise SystemExit("Expected OCR region target to be 900px")
+d = d.replace(old, new, 1).replace("private const val REGION_TARGET_SIDE = 900f", "private const val REGION_TARGET_SIDE = 2000f", 1)
+write(p, d)
+
+p = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlannerTest.kt"
+d = read(p)
+tests = """
+    @Test
+    fun tall800By1700RegionKeepsNativeDetailWithinTwoMillionPixels() {
+        val factor = RegionPlanner.scaleFactor(800, 1700, 2_000_000L)
+        (factor >= 1f) shouldBe true
+        (800f * factor * 1700f * factor <= 2_000_000f) shouldBe true
+    }
+
+    @Test
+    fun lowMemoryRegionDownscalesOnlyToItsPixelBudget() {
+        val factor = RegionPlanner.scaleFactor(800, 1700, 700_000L)
+        (factor < 1f) shouldBe true
+        (800f * factor * 1700f * factor <= 700_000f * 1.001f) shouldBe true
+    }
+"""
+if "tall800By1700RegionKeepsNativeDetailWithinTwoMillionPixels" not in d:
+    pos = d.rfind("\n}")
+    if pos < 0: raise SystemExit("RegionPlannerTest closing brace not found")
+    d = d[:pos] + tests + d[pos:]
+write(p, d)
+
+print("High-resolution OCR region policy and regression tests applied.")
+
 print("Shinpo local Qwen patch applied.")
