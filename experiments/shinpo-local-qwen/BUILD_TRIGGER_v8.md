@@ -1,0 +1,1 @@
+Trigger isolated build after implementing Local AI activation, Qwen context batches, native error recovery, GGUF magic validation, and high-resolution OCR region tests.
