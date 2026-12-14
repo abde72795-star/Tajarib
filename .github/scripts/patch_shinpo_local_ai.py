@@ -1425,4 +1425,17 @@ internal object LocalTranslationModelSmokeTest {
 
 print("Local model activation/test UI applied.")
 
+
+# Raise only the soft crop-side ceiling; actual bitmap memory remains bounded by maxOcrRegionPixels.
+p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlanner.kt"
+d = read(p)
+d = d.replace("targetMaxSide: Float = 2000f", "targetMaxSide: Float = 5000f", 1)
+write(p, d)
+p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt"
+d = read(p)
+if d.count("private const val REGION_TARGET_SIDE = 2000f") != 1:
+    raise SystemExit("OCR region target-side anchor changed")
+write(p, d.replace("private const val REGION_TARGET_SIDE = 2000f", "private const val REGION_TARGET_SIDE = 5000f", 1))
+print("Tall OCR crop side ceiling aligned to page height; the 2M/700k pixel budget remains the hard cap.")
+
 print("Shinpo local Qwen patch applied.")
