@@ -1,4 +1,5 @@
 name: Shinpo Progressive OCR and Translation Pipeline
+# Build trigger commit
 
 on:
   push:
