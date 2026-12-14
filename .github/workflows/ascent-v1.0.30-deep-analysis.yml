@@ -1,0 +1,134 @@
+name: Ascent v1.0.30 Deep OCR and Translation Source Analysis
+
+on:
+  push:
+    branches:
+      - analysis/ascent-v1.0.30-ocr-translation
+    paths:
+      - ".github/workflows/ascent-v1.0.30-deep-analysis.yml"
+      - "analysis/ascent-v1.0.30/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ascent-v1.0.30-deep-analysis
+  cancel-in-progress: true
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout analysis harness
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Ascent v1.0.30 extraction
+        uses: actions/checkout@v4
+        with:
+          repository: abde72795-star/dex
+          ref: 8b7023f65b7d0748da32db81b2dc3aa0fab03dac
+          path: ascent-extraction
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Extract archives and inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p analysis-output/pack analysis-output/required-dex
+          sha256sum ascent-extraction/Ascent_Reader_Complete_Analysis_Pack.zip ascent-extraction/Ascent_Reader_Required_DEX.zip > analysis-output/archive-sha256.txt
+          unzip -l ascent-extraction/Ascent_Reader_Complete_Analysis_Pack.zip > analysis-output/complete-pack-inventory.txt
+          unzip -l ascent-extraction/Ascent_Reader_Required_DEX.zip > analysis-output/required-dex-inventory.txt
+          unzip -q ascent-extraction/Ascent_Reader_Complete_Analysis_Pack.zip -d analysis-output/pack
+          unzip -q ascent-extraction/Ascent_Reader_Required_DEX.zip -d analysis-output/required-dex
+          find analysis-output/pack analysis-output/required-dex -type f -printf '%p %s bytes\n' | sort > analysis-output/extracted-files.txt
+          find ascent-extraction -maxdepth 2 -type f -printf '%p %s bytes\n' | sort > analysis-output/repository-files.txt
+
+      - name: Install pinned JADX
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip -o "$RUNNER_TEMP/jadx.zip"
+          mkdir -p "$RUNNER_TEMP/jadx"
+          unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
+          chmod +x "$RUNNER_TEMP"/jadx/bin/jadx
+          "$RUNNER_TEMP"/jadx/bin/jadx --version
+
+      - name: Decompile DEX
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p analysis-output/decompiled
+          mapfile -t dex_files < <(find analysis-output/pack analysis-output/required-dex -type f -iname '*.dex' | sort)
+          if (( ${#dex_files[@]} == 0 )); then
+            echo "No DEX files were found in the Ascent analysis archives." >&2
+            exit 1
+          fi
+          printf '%s\n' "${dex_files[@]}" > analysis-output/dex-files.txt
+          echo "DEX count: ${#dex_files[@]}"
+          set +e
+          "$RUNNER_TEMP"/jadx/bin/jadx --threads-count 2 --show-bad-code --no-res -d analysis-output/decompiled "${dex_files[@]}" 2>&1 | tee analysis-output/jadx.log
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "$status" > analysis-output/jadx-exit-code.txt
+          test -d analysis-output/decompiled/sources
+          find analysis-output/decompiled/sources -type f -name '*.java' | wc -l > analysis-output/decompiled-java-count.txt
+
+      - name: Collect OCR / translation evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          rg -n -i -m 1500 'translate|translation|translator|ocr|recogniz|recognis|mlkit|paddle|onnx|confidence|batch|chunk|segment|region|bubble|resize|bitmap|crop|downsampl|threshold|deepl|google.?translate' analysis-output/decompiled/sources > analysis-output/code-hits.txt || true
+          find analysis-output/pack analysis-output/required-dex -type f \( -name '*.md' -o -name '*.txt' -o -name '*.json' -o -name '*.xml' -o -name '*.csv' \) -printf '%p %s bytes\n' | sort > analysis-output/text-resources.txt
+          find analysis-output/pack analysis-output/required-dex -type f -name '*.so' -print0 |
+          while IFS= read -r -d '' f; do
+            strings "$f" 2>/dev/null | grep -Ei 'ocr|recogn|paddle|onnx|ml.?kit|translate|confidence|resize|bitmap|crop|threshold|batch' | sed "s#^#$f: #" >> analysis-output/native-string-hits.txt || true
+          done
+          {
+            echo "# Ascent v1.0.30 — OCR and translation deep analysis"
+            echo
+            echo "Pinned DEX extraction commit: 8b7023f65b7d0748da32db81b2dc3aa0fab03dac"
+            echo
+            echo "The repository README states that the supplied payload is extracted DEX bytecode and ARM64 native libraries, not original Kotlin/Java source. JADX is a best-effort decompiler; verify reconstructed methods against bytecode/native call sites."
+            echo
+            echo "## Archive checksums"
+            cat analysis-output/archive-sha256.txt
+            echo
+            echo "## Extracted files"
+            cat analysis-output/extracted-files.txt
+            echo
+            echo "## DEX inputs"
+            cat analysis-output/dex-files.txt
+            echo
+            echo "## Decompiled Java class count"
+            cat analysis-output/decompiled-java-count.txt
+            echo
+            echo "## Text resource inventory"
+            cat analysis-output/text-resources.txt
+            echo
+            echo "## Decompiled OCR / translation call-site matches"
+            cat analysis-output/code-hits.txt
+            echo
+            echo "## Native library string matches"
+            cat analysis-output/native-string-hits.txt 2>/dev/null || true
+          } > analysis-output/Ascent-v1.0.30-OCR-Translation-Report.md
+
+      - name: Upload full decompiled source and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ascent-v1.0.30-OCR-Translation-Analysis
+          path: |
+            analysis-output/Ascent-v1.0.30-OCR-Translation-Report.md
+            analysis-output/complete-pack-inventory.txt
+            analysis-output/required-dex-inventory.txt
+            analysis-output/extracted-files.txt
+            analysis-output/dex-files.txt
+            analysis-output/decompiled-java-count.txt
+            analysis-output/jadx.log
+            analysis-output/code-hits.txt
+            analysis-output/native-string-hits.txt
+            analysis-output/decompiled/sources/
+          if-no-files-found: error
+          retention-days: 14
