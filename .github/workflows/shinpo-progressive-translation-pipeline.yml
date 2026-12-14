@@ -100,7 +100,7 @@ jobs:
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlannerTest.kt
           FILES
           sort -o "$expected" "$expected"
-          git diff --name-only | sort > "$actual"
+          git status --short | cut -c4- | sort > "$actual"
           diff -u "$expected" "$actual"
           grep -Fq 'private val TIER_CHARS = listOf(400, 700, 1_500)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
           grep -Fq 'const val SLACK_CHARS = 0' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
