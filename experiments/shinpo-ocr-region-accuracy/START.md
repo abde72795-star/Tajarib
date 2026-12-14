@@ -1,0 +1,1 @@
+Isolated OCR-region accuracy build against flight-ticket-helper batch-tier source bcd6c5454c2648b7a0e322bda9866a97cade2199. Only RegionPlanner, PageTranslationService region scaling, and RegionPlanner tests are permitted to change. TranslationBatchPlanner and CleanBackground must remain byte-for-byte unchanged.
