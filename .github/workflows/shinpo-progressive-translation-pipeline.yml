@@ -1,5 +1,6 @@
 name: Shinpo Progressive OCR and Translation Pipeline
 # Build trigger commit
+# Retry push after registering the workflow on the default branch
 
 on:
   push:
