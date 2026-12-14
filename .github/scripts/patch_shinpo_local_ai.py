@@ -35,7 +35,9 @@ java = root / "app/src/main/java"
 (java / "com/arm/aichat/internal").mkdir(parents=True, exist_ok=True)
 shutil.copy2(sample / "java/com/arm/aichat/InferenceEngine.kt", java / "com/arm/aichat/InferenceEngine.kt")
 shutil.copy2(sample / "java/com/arm/aichat/internal/InferenceEngineImpl.kt", java / "com/arm/aichat/internal/InferenceEngineImpl.kt")
-shutil.copy2(llama / "LICENSE", root / "app/src/main/assets/licenses/llama.cpp/LICENSE")
+license_path = root / "app/src/main/assets/licenses/llama.cpp/LICENSE"
+license_path.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(llama / "LICENSE", license_path)
 
 # Add llama.cpp as a second JNI library while preserving the OCR target.
 replace("app/src/main/jni/CMakeLists.txt",
