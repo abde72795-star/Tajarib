@@ -596,4 +596,262 @@ replace("app/build.gradle.kts", 'version = "3.31.5"', 'version = "3.31.6"')
 prepare = ".github/scripts/prepare_ocr_native.sh"
 if (root / prepare).is_file(): replace(prepare, '"cmake;3.31.5"', '"cmake;3.31.6"')
 
+
+# Validate GGUF magic instead of trusting a large file with the right extension.
+p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/local/LocalModelManager.kt"
+d = read(p)
+d = d.replace("import java.io.IOException\n", "import java.io.IOException\nimport java.io.RandomAccessFile\n", 1)
+old = """    fun installedFile(id: String): File? {
+        val spec = model(id) ?: return null
+        return File(dir, "DOLLAR{spec.id}.gguf").takeIf { it.isFile && it.length() >= spec.minimumBytes }
+    }
+"""
+new = """    private fun hasGgufMagic(file: File): Boolean = try {
+        RandomAccessFile(file, "r").use { input ->
+            val magic = ByteArray(4)
+            input.readFully(magic)
+            magic.contentEquals("GGUF".toByteArray(Charsets.US_ASCII))
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    fun installedFile(id: String): File? {
+        val spec = model(id) ?: return null
+        return File(dir, "DOLLAR{spec.id}.gguf").takeIf {
+            it.isFile && it.length() >= spec.minimumBytes && hasGgufMagic(it)
+        }
+    }
+"""
+if d.count(old) != 1: raise SystemExit("LocalModelManager installedFile anchor changed")
+d = d.replace(old, new, 1)
+old = """                if (part.length() < spec.minimumBytes) throw IOException("Downloaded model file is incomplete.")
+                if (target.exists() && !target.delete()) throw IOException("Cannot replace existing model file.")
+"""
+new = """                if (part.length() < spec.minimumBytes) throw IOException("Downloaded model file is incomplete.")
+                if (!hasGgufMagic(part)) {
+                    part.delete()
+                    throw IOException("The downloaded file is not a valid GGUF model (missing GGUF header).")
+                }
+                if (target.exists() && !target.delete()) throw IOException("Cannot replace existing model file.")
+"""
+if d.count(old) != 1: raise SystemExit("LocalModelManager GGUF validation anchor changed")
+write(p, d.replace(old, new, 1))
+
+# Replace the fragile runtime: recover native Error states and never report an empty answer as success.
+write("app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/local/LocalLlmRuntime.kt", r'''package eu.kanade.tachiyomi.ui.reader.translate.local
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import com.arm.aichat.InferenceEngine
+import com.arm.aichat.internal.InferenceEngineImpl
+import com.arm.aichat.isModelLoaded
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+
+/** Owns llama.cpp's process-wide native context. Inference and model switching are serialized. */
+class LocalLlmRuntime(context: Context, private val models: LocalModelManager) {
+    private val app = context.applicationContext
+    private val mutex = Mutex()
+    private var engine: InferenceEngine? = null
+    private var loadedId: String? = null
+
+    suspend fun generate(id: String, system: String, user: String): String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val file = models.installedFile(id)
+                ?: throw IOException("The selected GGUF model is missing or invalid. Download it again.")
+            val native = getEngine()
+
+            if (native.state.value is InferenceEngine.State.Error) {
+                try {
+                    native.cleanUp()
+                } catch (error: Exception) {
+                    loadedId = null
+                    throw IOException("Could not reset the local inference engine: DOLLAR{error.message}", error)
+                }
+                loadedId = null
+            }
+            awaitReady(native)
+
+            var state = native.state.value
+            if (state.isModelLoaded && loadedId != id) {
+                native.cleanUp()
+                loadedId = null
+                state = native.state.value
+            }
+
+            if (state == InferenceEngine.State.Initialized) {
+                val loadStarted = SystemClock.elapsedRealtime()
+                native.loadModel(file.absolutePath)
+                loadedId = id
+                Log.i(TAG, "Loaded model=$id bytes=DOLLAR{file.length()} in DOLLAR{SystemClock.elapsedRealtime() - loadStarted}ms")
+            } else if (state !is InferenceEngine.State.ModelReady || loadedId != id) {
+                throw IllegalStateException("Local engine cannot use model=$id while in DOLLAR{state.javaClass.simpleName}.")
+            }
+
+            val started = SystemClock.elapsedRealtime()
+            try {
+                native.setSystemPrompt(system)
+                val output = native.sendUserPrompt(user, MAX_OUTPUT_TOKENS).toList().joinToString("")
+                if (output.isBlank()) {
+                    throw IOException("Qwen returned an empty response. Check the model architecture and native logs.")
+                }
+                Log.i(
+                    TAG,
+                    "Inference ok model=$id inputChars=DOLLAR{user.length} outputChars=DOLLAR{output.length} elapsedMs=DOLLAR{SystemClock.elapsedRealtime() - started}",
+                )
+                output
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e(TAG, "Inference failed model=$id state=DOLLAR{native.state.value.javaClass.simpleName}", error)
+                if (native.state.value is InferenceEngine.State.Error) {
+                    runCatching { native.cleanUp() }
+                    loadedId = null
+                }
+                throw IOException("Local Qwen inference failed: DOLLAR{error.message ?: error.javaClass.simpleName}", error)
+            }
+        }
+    }
+
+    suspend fun unload(id: String? = null) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val native = engine ?: return@withLock
+            if (id != null && loadedId != id) return@withLock
+            val state = native.state.value
+            if (state.isModelLoaded || state is InferenceEngine.State.Error) native.cleanUp()
+            loadedId = null
+        }
+    }
+
+    private fun getEngine(): InferenceEngine {
+        engine?.let { return it }
+        return InferenceEngineImpl.getInstance(app).also { engine = it }
+    }
+
+    private suspend fun awaitReady(native: InferenceEngine) {
+        val state = withTimeout(INIT_TIMEOUT_MS) {
+            native.state.first {
+                it == InferenceEngine.State.Initialized ||
+                    it == InferenceEngine.State.ModelReady ||
+                    it is InferenceEngine.State.Error
+            }
+        }
+        if (state is InferenceEngine.State.Error) {
+            throw IllegalStateException("Could not initialize the local AI engine.", state.exception)
+        }
+    }
+
+    private companion object {
+        const val TAG = "ShinpoLocalAI"
+        const val MAX_OUTPUT_TOKENS = 1024
+        const val INIT_TIMEOUT_MS = 120_000L
+    }
+}
+'''.replaceAll("DOLLAR{","$"+"{"))
+
+# Surface JNI inference failures instead of returning an empty Flow and leaving a stuck state.
+p = "app/src/main/java/com/arm/aichat/internal/InferenceEngineImpl.kt"
+d = read(p)
+old = """            } catch (e: Exception) {
+                Log.e(TAG, "Failed to load native library", e)
+                throw e
+            }
+"""
+new = """            } catch (error: Throwable) {
+                val failure = if (error is Exception) error else IllegalStateException("Native initialization failed", error)
+                _state.value = InferenceEngine.State.Error(failure)
+                Log.e(TAG, "Failed to load native library", error)
+            }
+"""
+if d.count(old) != 1: raise SystemExit("llama JNI initialization error anchor changed")
+d = d.replace(old, new, 1)
+old = """                if (result != 0) {
+                    Log.e(TAG, "Failed to process user prompt: $result")
+                    return@flow
+                }
+"""
+new = """                if (result != 0) {
+                    val failure = IOException("llama.cpp could not process the user prompt (code $result).")
+                    _state.value = InferenceEngine.State.Error(failure)
+                    Log.e(TAG, "Failed to process user prompt: $result", failure)
+                    throw failure
+                }
+"""
+if d.count(old) != 1: raise SystemExit("llama JNI empty-flow failure anchor changed")
+d = d.replace(old, new, 1)
+old = """                is InferenceEngine.State.Error -> {
+                    Log.i(TAG, "Resetting error states...")
+                    _state.value = InferenceEngine.State.Initialized
+                    Log.i(TAG, "States reset!")
+                    Unit
+                }
+"""
+new = """                is InferenceEngine.State.Error -> {
+                    Log.i(TAG, "Releasing native resources after inference/load error...")
+                    runCatching { unload() }.onFailure {
+                        Log.w(TAG, "Best-effort native cleanup after error did not complete", it)
+                    }
+                    _state.value = InferenceEngine.State.Initialized
+                    Log.i(TAG, "Error state reset!")
+                    Unit
+                }
+"""
+if d.count(old) != 1: raise SystemExit("llama JNI Error cleanup anchor changed")
+write(p, d.replace(old, new, 1))
+
+# Use Qwen's actual Jinja chat template; turn off hidden reasoning for compact JSON translation.
+p = "app/src/main/jni/ai_chat.cpp"
+d = read(p)
+old = "g_chat_templates.get(), chat_msgs, new_msg, role == ROLE_USER, /* use_jinja */ false);"
+new = "g_chat_templates.get(), chat_msgs, new_msg, role == ROLE_USER, /* use_jinja */ true);"
+if d.count(old) != 1: raise SystemExit("llama.cpp Jinja template anchor changed")
+d = d.replace(old, new, 1)
+old = "stop_generation_position = current_position + user_prompt_size + n_predict;"
+new = "stop_generation_position = current_position + n_predict;"
+if d.count(old) != 1: raise SystemExit("llama.cpp generation token limit anchor changed")
+d = d.replace(old, new, 1)
+old = """    common_sampler_free(g_sampler);
+    g_chat_templates.reset();
+    g_batch = common_batch();
+    llama_free(g_context);
+    llama_model_free(g_model);
+"""
+new = """    if (g_sampler) common_sampler_free(g_sampler);
+    g_sampler = nullptr;
+    g_chat_templates.reset();
+    g_batch = common_batch();
+    if (g_context) llama_free(g_context);
+    g_context = nullptr;
+    if (g_model) llama_model_free(g_model);
+    g_model = nullptr;
+"""
+if d.count(old) != 1: raise SystemExit("llama.cpp safe unload anchor changed")
+write(p, d.replace(old, new, 1))
+
+p = "app/src/main/jni/third_party/llama.cpp/common/chat.cpp"
+d = read(p)
+old = """    inputs.use_jinja = use_jinja;
+    inputs.add_bos   = tmpls->add_bos;
+    inputs.add_eos   = tmpls->add_eos;
+"""
+new = """    inputs.use_jinja = use_jinja;
+    inputs.add_bos   = tmpls->add_bos;
+    inputs.add_eos   = tmpls->add_eos;
+    inputs.enable_thinking = false;
+    inputs.chat_template_kwargs["enable_thinking"] = "false";
+"""
+if d.count(old) != 1: raise SystemExit("llama.cpp chat-template kwargs anchor changed")
+write(p, d.replace(old, new, 1))
+
+print("Shinpo local Qwen runtime/native hardening applied.")
+
 print("Shinpo local Qwen patch applied.")
