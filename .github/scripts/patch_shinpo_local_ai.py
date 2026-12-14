@@ -30,6 +30,16 @@ jni = root / "app/src/main/jni"
 if not (jni / "third_party/llama.cpp/CMakeLists.txt").is_file(): raise SystemExit("llama.cpp checkout is missing")
 shutil.copy2(sample / "cpp/ai_chat.cpp", jni / "ai_chat.cpp")
 shutil.copy2(sample / "cpp/logging.h", jni / "logging.h")
+replace("app/src/main/jni/logging.h",
+        "    return __android_log_is_loggable(prio, LOG_TAG, LOG_MIN_LEVEL);\n",
+        """#if defined(__ANDROID_API__) && __ANDROID_API__ >= 30
+    return __android_log_is_loggable(prio, LOG_TAG, LOG_MIN_LEVEL);
+#else
+    // Android logging predicate was added in API 30. Keep the configured severity threshold
+    // on older minSdk builds and let liblog/logd apply the device-side filters.
+    return prio >= LOG_MIN_LEVEL;
+#endif
+""")
 java = root / "app/src/main/java"
 (java / "com/arm/aichat").mkdir(parents=True, exist_ok=True)
 (java / "com/arm/aichat/internal").mkdir(parents=True, exist_ok=True)
