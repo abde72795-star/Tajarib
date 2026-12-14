@@ -38,6 +38,8 @@ shutil.copy2(sample / "java/com/arm/aichat/internal/InferenceEngineImpl.kt", jav
 license_path = root / "app/src/main/assets/licenses/llama.cpp/LICENSE"
 license_path.parent.mkdir(parents=True, exist_ok=True)
 shutil.copy2(llama / "LICENSE", license_path)
+# Keep only the C/C++ library sources in app/src/main/jni; sample Android tests are not app code.
+shutil.rmtree(llama / "examples/llama.android")
 
 # Add llama.cpp as a second JNI library while preserving the OCR target.
 replace("app/src/main/jni/CMakeLists.txt",
@@ -76,6 +78,9 @@ replace("app/src/main/jni/ai_chat.cpp", "constexpr int   BATCH_SIZE             
 replace("app/src/main/java/com/arm/aichat/internal/InferenceEngineImpl.kt",
         '            check(_readyForSystemPrompt) { "System prompt must be set ** RIGHT AFTER ** model loaded!" }\n',
         '            // Re-applying the system prompt resets native conversation/KV state for the next translation batch.\n')
+engine_rel = "app/src/main/java/com/arm/aichat/internal/InferenceEngineImpl.kt"
+engine_source = read(engine_rel).replace("_readyForSystemPrompt", "readyForSystemPrompt")
+write(engine_rel, engine_source)
 
 write("app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/local/LocalModelManager.kt", r'''package eu.kanade.tachiyomi.ui.reader.translate.local
 
@@ -282,7 +287,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
