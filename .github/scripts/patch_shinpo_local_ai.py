@@ -79,7 +79,7 @@ replace("app/src/main/java/com/arm/aichat/internal/InferenceEngineImpl.kt",
         '            check(_readyForSystemPrompt) { "System prompt must be set ** RIGHT AFTER ** model loaded!" }\n',
         '            // Re-applying the system prompt resets native conversation/KV state for the next translation batch.\n')
 engine_rel = "app/src/main/java/com/arm/aichat/internal/InferenceEngineImpl.kt"
-engine_source = read(engine_rel).replace("_readyForSystemPrompt", "readyForSystemPrompt")
+engine_source = read(engine_rel).replace("_readyForSystemPrompt", "readyForSystemPrompt").replace("_cancelGeneration", "cancelGeneration")
 write(engine_rel, engine_source)
 
 write("app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/local/LocalModelManager.kt", r'''package eu.kanade.tachiyomi.ui.reader.translate.local
