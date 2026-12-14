@@ -1,0 +1,1 @@
+Push event to start the isolated Shinpo Qwen preview workflow. Source code is checked out read-only by CI.
