@@ -234,11 +234,19 @@ service = replace_once(
 service = replace_once(service, "translation-scheduling=progressive-bounded-v1",
                        "translation-scheduling=progressive-400-700-1500-slice-stream-v2",
                        "Invalidate previous translation schedule cache")
-service = replace_once(
-    service,
-    "        onRead: (List<TextBlock>, Int) -> Unit = { _, _ -> }, // KMK\n        cuts: List<Int> = emptyList(), // KMK\n",
-    "        onSliceCompleted: (List<TextBlock>, Int, Boolean, Boolean) -> Unit = { _, _, _, _ -> }, // KMK\n        cuts: List<Int> = emptyList(), // KMK\n",
-    "Change retry OCR callback to slice events",
+retry_callback = (
+    "        onRead: (List<TextBlock>, Int) -> Unit = { _, _ -> }, // KMK\n"
+    "        cuts: List<Int> = emptyList(), // KMK\n"
+)
+if service.count(retry_callback) != 2:
+    raise SystemExit(
+        f"Retry callback: expected two signatures (retry + region reader), found {service.count(retry_callback)}"
+    )
+service = service.replace(
+    retry_callback,
+    "        onSliceCompleted: (List<TextBlock>, Int, Boolean, Boolean) -> Unit = { _, _, _, _ -> }, // KMK\n"
+    "        cuts: List<Int> = emptyList(), // KMK\n",
+    1,
 )
 service = replace_once(service,
                        "recogniseTall(bitmap, source, engine, betweenStrips, onRead, cuts)",
