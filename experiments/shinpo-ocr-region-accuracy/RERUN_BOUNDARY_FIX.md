@@ -1,0 +1,1 @@
+Re-run after refining scaleFactor so the 0.1% rounding safety margin applies only when the per-region memory budget is the active constraint. The 3x enlargement cap remains exact for small crops.
