@@ -148,7 +148,7 @@ test_block = """
     }
 
     @Test
-    fun 800By5000RegionIsReducedOnlyAsMuchAsTheTwoMillionPixelBudgetRequires() {
+    fun region800By5000IsReducedOnlyAsMuchAsTheTwoMillionPixelBudgetRequires() {
         val factor = RegionPlanner.scaleFactor(800, 5000, 2_000_000L)
         (factor < 1f) shouldBe true
         (800.0 * factor * 5000.0 * factor <= 2_000_000.0) shouldBe true
