@@ -902,14 +902,12 @@ new = """            return attemptLocal(
 """
 if d.count(old) != 1: raise SystemExit("Local AI quality retry anchor changed")
 d = d.replace(old, new, 1)
-old = """        val user = LlmPrompt.user(request.texts)
-"""
-new = """        val user = if (request.contextTexts.isEmpty()) {
+old = "val user = LlmPrompt.user(request.texts)"
+new = """val user = if (request.contextTexts.isEmpty()) {
             LlmPrompt.user(request.texts)
         } else {
             LlmPrompt.userWithContext(request.texts, request.contextTexts)
-        }
-"""
+        }"""
 if d.count(old) != 1: raise SystemExit("Local AI context payload anchor changed")
 write(p, d.replace(old, new, 1))
 
