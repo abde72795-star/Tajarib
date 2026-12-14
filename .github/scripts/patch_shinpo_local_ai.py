@@ -1139,4 +1139,290 @@ write(p, d)
 
 print("High-resolution OCR region policy and regression tests applied.")
 
+
+# Replace the model list UI with explicit provider activation and an actual on-device translation smoke test.
+write("app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/LocalModelsScreen.kt", r'''package eu.kanade.tachiyomi.ui.reader.translate.ui
+
+import android.os.SystemClock
+import android.text.format.Formatter
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.ui.reader.translate.TextTranslator
+import eu.kanade.tachiyomi.ui.reader.translate.TranslateRequest
+import eu.kanade.tachiyomi.ui.reader.translate.TranslationEngine
+import eu.kanade.tachiyomi.ui.reader.translate.TranslationPreferences
+import eu.kanade.tachiyomi.ui.reader.translate.TranslationQualityGate
+import eu.kanade.tachiyomi.ui.reader.translate.local.LocalLlmRuntime
+import eu.kanade.tachiyomi.ui.reader.translate.local.LocalModelManager
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import tachiyomi.presentation.core.components.material.Scaffold
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+class LocalModelsScreen : Screen() {
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val manager = remember { Injekt.get<LocalModelManager>() }
+        val runtime = remember { Injekt.get<LocalLlmRuntime>() }
+        val translator = remember { Injekt.get<TextTranslator>() }
+        val prefs = remember { Injekt.get<TranslationPreferences>() }
+        var installed by remember { mutableStateOf(manager.installedIds()) }
+        var selected by remember { mutableStateOf(manager.selectedModelId()) }
+        var activeEngine by remember { mutableStateOf(prefs.engine().get()) }
+        var busy by remember { mutableStateOf<String?>(null) }
+        var progress by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+        var error by remember { mutableStateOf<String?>(null) }
+        var testResult by remember { mutableStateOf<String?>(null) }
+
+        fun refresh() {
+            installed = manager.installedIds()
+            selected = manager.selectedModelId()
+            activeEngine = prefs.engine().get()
+        }
+
+        fun activate(modelId: String) {
+            manager.select(modelId)
+            prefs.engine().set(TranslationEngine.LOCAL_AI.id)
+            prefs.requestRetranslate()
+            refresh()
+        }
+
+        Scaffold(topBar = { scroll ->
+            AppBar(title = "نماذج الترجمة المحلية", navigateUp = { navigator.pop() }, scrollBehavior = scroll)
+        }) { padding ->
+            LazyColumn(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                contentPadding = padding,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("نزّل النموذج ثم فعّله للترجمة. وجود ملف النموذج وحده لا يغيّر محرك الترجمة النشط.")
+                        Text(
+                            "بعد تفعيل Local AI تُرسل نصوص OCR إلى Qwen محلياً. النموذجان نصّيان ولا ينفذان OCR أو تحليل الصور.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                        Text(
+                            "المحرك الحالي: \${if (activeEngine == TranslationEngine.LOCAL_AI.id) "Qwen محلي" else activeEngine}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                items(manager.models(), key = { it.id }) { model ->
+                    val file = manager.installedFile(model.id)
+                    val ready = model.id in installed
+                    val chosen = selected == model.id
+                    val active = chosen && activeEngine == TranslationEngine.LOCAL_AI.id
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(model.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "\${model.parameterLabel} · \${model.quantization} · \${model.displaySize}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
+                            if (ready && file != null) {
+                                Text(
+                                    "مثبّت · \${Formatter.formatFileSize(context, file.length())}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
+                            }
+                            if (active) {
+                                Text("نشط الآن لمحرك الترجمة", color = MaterialTheme.colorScheme.primary)
+                            } else if (chosen) {
+                                Text("النموذج محدد، لكن محرك Local AI غير مفعّل", color = MaterialTheme.colorScheme.error)
+                            }
+                            if (busy == model.id) {
+                                val value = progress[model.id]
+                                Text(if (value == null) "جارٍ تحميل/اختبار النموذج…" else "جارٍ التنزيل: \${(value * 100).toInt()}%")
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!ready) {
+                                    Button(
+                                        enabled = busy == null,
+                                        onClick = {
+                                            busy = model.id
+                                            error = null
+                                            testResult = null
+                                            scope.launch {
+                                                try {
+                                                    val firstInstall = manager.selectedModelId().isBlank()
+                                                    manager.download(model.id) { done, total ->
+                                                        val fraction = if (total != null && total > 0L) {
+                                                            (done.toFloat() / total).coerceIn(0f, 1f)
+                                                        } else {
+                                                            0f
+                                                        }
+                                                        scope.launch(Dispatchers.Main.immediate) {
+                                                            progress = progress + (model.id to fraction)
+                                                        }
+                                                    }
+                                                    if (firstInstall && prefs.engine().get() == TranslationEngine.AI.id) {
+                                                        activate(model.id)
+                                                        context.toast("تم التنزيل وتفعيل Qwen للترجمة")
+                                                    } else {
+                                                        refresh()
+                                                        context.toast("اكتمل تنزيل \${model.name}؛ اضغط تفعيل للترجمة")
+                                                    }
+                                                } catch (e: Exception) {
+                                                    error = e.message ?: "فشل تنزيل النموذج"
+                                                } finally {
+                                                    busy = null
+                                                    progress = progress - model.id
+                                                    refresh()
+                                                }
+                                            }
+                                        },
+                                    ) { Text("تنزيل") }
+                                } else {
+                                    if (!active) {
+                                        Button(
+                                            enabled = busy == null,
+                                            onClick = {
+                                                try {
+                                                    activate(model.id)
+                                                    error = null
+                                                    testResult = null
+                                                    context.toast("تم تفعيل \${model.name} كمحرك ترجمة")
+                                                } catch (e: Exception) {
+                                                    error = e.message ?: "تعذر تفعيل النموذج"
+                                                }
+                                            },
+                                        ) { Text("تفعيل للترجمة") }
+                                    } else {
+                                        Text("المحرك مفعّل", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    OutlinedButton(
+                                        enabled = busy == null,
+                                        onClick = {
+                                            busy = model.id
+                                            error = null
+                                            testResult = null
+                                            scope.launch {
+                                                try {
+                                                    activate(model.id)
+                                                    val started = SystemClock.elapsedRealtime()
+                                                    val result = translator.translate(
+                                                        TranslateRequest(
+                                                            texts = listOf("WELCOME!"),
+                                                            source = "en",
+                                                            target = "ar",
+                                                            pageJpeg = null,
+                                                        ),
+                                                    )
+                                                    val output = result.texts.singleOrNull()?.trim().orEmpty()
+                                                    val verdict = TranslationQualityGate.inspect("WELCOME!", output, "ar", "en")
+                                                    if (!verdict.accepted) {
+                                                        throw IllegalStateException(
+                                                            "وصل رد من النموذج لكنه لم يجتز فحص الترجمة العربية: \${verdict.reason}; output=\${output.take(120)}",
+                                                        )
+                                                    }
+                                                    val elapsed = SystemClock.elapsedRealtime() - started
+                                                    testResult = "\${model.name}: $output · \${elapsed}ms"
+                                                    context.toast("نجح اختبار Qwen الفعلي")
+                                                } catch (e: Exception) {
+                                                    error = e.message ?: "فشل اختبار الترجمة المحلية"
+                                                } finally {
+                                                    busy = null
+                                                    refresh()
+                                                }
+                                            }
+                                        },
+                                    ) { Text("اختبار الترجمة") }
+                                    OutlinedButton(
+                                        enabled = busy == null,
+                                        onClick = {
+                                            busy = model.id
+                                            error = null
+                                            testResult = null
+                                            scope.launch {
+                                                try {
+                                                    val wasSelected = selected == model.id
+                                                    val localWasActive = activeEngine == TranslationEngine.LOCAL_AI.id
+                                                    runtime.unload(model.id)
+                                                    manager.delete(model.id)
+                                                    if (wasSelected) {
+                                                        val replacement = manager.models().firstOrNull {
+                                                            manager.installedFile(it.id) != null
+                                                        }
+                                                        if (replacement != null) {
+                                                            manager.select(replacement.id)
+                                                        } else if (localWasActive) {
+                                                            prefs.engine().set(TranslationEngine.AI.id)
+                                                        }
+                                                    }
+                                                    if (wasSelected && localWasActive) prefs.requestRetranslate()
+                                                    refresh()
+                                                } catch (e: Exception) {
+                                                    error = e.message ?: "تعذر حذف النموذج"
+                                                } finally {
+                                                    busy = null
+                                                    refresh()
+                                                }
+                                            }
+                                        },
+                                    ) { Text("حذف") }
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    testResult?.let { Text("نتيجة الاختبار: $it", color = MaterialTheme.colorScheme.primary) }
+                    Text(
+                        "الأوزان تحفظ داخل مساحة شينبو الخاصة. يمكن حذف كل نموذج مستقلاً مع إبقاء محركات API متاحة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(bottom = 16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+'''.replaceAll("DOLLAR{","$"+"{"))
+
+# A translation smoke-test result must pass the same target-script gate used by page rendering.
+write("app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/LocalTranslationModelSmokeTest.kt", r'''package eu.kanade.tachiyomi.ui.reader.translate
+
+internal object LocalTranslationModelSmokeTest {
+    fun isValid(original: String, translated: String): Boolean =
+        TranslationQualityGate.inspect(original, translated, "ar", "en").accepted
+}
+''')
+
+print("Local model activation/test UI applied.")
+
 print("Shinpo local Qwen patch applied.")
