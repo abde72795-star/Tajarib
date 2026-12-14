@@ -84,7 +84,8 @@ if "fun scaleFactor(" not in planner:
         require(targetMaxSide > 0f && maxEnlarge > 0f)
 
         val area = width.toLong() * height.toLong()
-        val budgetScale = sqrt(pixelBudget.toDouble() / area).toFloat()
+        // Leave a small rounding margin because the caller rounds scaled bitmap dimensions to integers.
+        val budgetScale = sqrt(pixelBudget.toDouble() / area).toFloat() * 0.999f
         val sideScale = targetMaxSide / max(width, height).toFloat()
         return min(min(sideScale, maxEnlarge), budgetScale).coerceAtLeast(0.05f)
     }
@@ -132,12 +133,15 @@ write(service_path, service)
 # 3) Add focused regression tests. Existing RegionPlanner grouping tests stay intact.
 test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlannerTest.kt"
 tests = read(test_path)
+if "import kotlin.math.roundToInt" not in tests:
+    tests = replace_once(tests, "import io.kotest.matchers.shouldBe\n", "import io.kotest.matchers.shouldBe\nimport kotlin.math.roundToInt\n", "RegionPlanner roundToInt test import")
 test_block = """
     @Test
     fun reference691By1536MangaPageCanUseAvailableHighResolutionBudget() {
         val factor = RegionPlanner.scaleFactor(691, 1536, 2_000_000L)
         (factor > 1f) shouldBe true
         (691.0 * factor * 1536.0 * factor <= 2_000_000.0) shouldBe true
+        ((691f * factor).roundToInt().toLong() * (1536f * factor).roundToInt() <= 2_000_000L) shouldBe true
     }
 
     @Test
@@ -145,6 +149,7 @@ test_block = """
         val factor = RegionPlanner.scaleFactor(800, 1700, 2_000_000L)
         (factor > 1f) shouldBe true
         (800.0 * factor * 1700.0 * factor <= 2_000_000.0) shouldBe true
+        ((800f * factor).roundToInt().toLong() * (1700f * factor).roundToInt() <= 2_000_000L) shouldBe true
     }
 
     @Test
@@ -152,6 +157,7 @@ test_block = """
         val factor = RegionPlanner.scaleFactor(800, 5000, 2_000_000L)
         (factor < 1f) shouldBe true
         (800.0 * factor * 5000.0 * factor <= 2_000_000.0) shouldBe true
+        ((800f * factor).roundToInt().toLong() * (5000f * factor).roundToInt() <= 2_000_000L) shouldBe true
     }
 
     @Test
@@ -159,6 +165,7 @@ test_block = """
         val factor = RegionPlanner.scaleFactor(800, 1700, 700_000L)
         (factor < 1f) shouldBe true
         (800.0 * factor * 1700.0 * factor <= 700_000.0) shouldBe true
+        ((800f * factor).roundToInt().toLong() * (1700f * factor).roundToInt() <= 700_000L) shouldBe true
     }
 
     @Test
