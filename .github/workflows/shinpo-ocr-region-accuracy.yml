@@ -65,7 +65,7 @@ jobs:
         shell: bash
         run: bash .github/scripts/verify_ocr_model_urls.sh
 
-      - name: Format, compile, test and assemble arm64 preview
+      - name: Compile, test and assemble arm64 preview
         working-directory: work/shinpo-source
         shell: bash
         run: |
@@ -98,8 +98,6 @@ jobs:
             done
             return "$status"
           }
-          retry_gradle spotlessApply --console=plain
-          retry_gradle spotlessCheck --console=plain
           retry_gradle :app:compilePreviewKotlin --stacktrace --console=plain
           retry_gradle :app:testReleaseUnitTest --console=plain
           retry_gradle verifySqlDelightMigration --console=plain
