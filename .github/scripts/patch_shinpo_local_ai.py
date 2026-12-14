@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+import shutil, sys
+from pathlib import Path
+if len(sys.argv) != 3: raise SystemExit("usage: patch_shinpo_local_ai.py <source> <llama.cpp>")
+root, llama = (Path(x).resolve() for x in sys.argv[1:])
+
+def read(rel):
+    p = root / rel
+    if not p.is_file(): raise SystemExit(f"Missing source file: {rel}")
+    return p.read_text(encoding="utf-8")
+
+def write(rel, data):
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(data, encoding="utf-8")
+
+def replace(rel, old, new):
+    data = read(rel)
+    if data.count(old) != 1: raise SystemExit(f"Patch anchor mismatch in {rel}: {data.count(old)} matches")
+    write(rel, data.replace(old, new, 1))
+
+# Copy the pinned llama.cpp Android JNI bridge and its Kotlin wrapper.
+sample = llama / "examples/llama.android/lib/src/main"
+for p in (sample / "cpp/ai_chat.cpp", sample / "cpp/logging.h",
+          sample / "java/com/arm/aichat/InferenceEngine.kt",
+          sample / "java/com/arm/aichat/internal/InferenceEngineImpl.kt", llama / "LICENSE"):
+    if not p.is_file(): raise SystemExit(f"Incomplete llama.cpp checkout: {p}")
+jni = root / "app/src/main/jni"
+if not (jni / "third_party/llama.cpp/CMakeLists.txt").is_file(): raise SystemExit("llama.cpp checkout is missing")
+shutil.copy2(sample / "cpp/ai_chat.cpp", jni / "ai_chat.cpp")
+shutil.copy2(sample / "cpp/logging.h", jni / "logging.h")
+java = root / "app/src/main/java"
+shutil.copy2(sample / "java/com/arm/aichat/InferenceEngine.kt", java / "com/arm/aichat/InferenceEngine.kt")
+shutil.copy2(sample / "java/com/arm/aichat/internal/InferenceEngineImpl.kt", java / "com/arm/aichat/internal/InferenceEngineImpl.kt")
+shutil.copy2(llama / "LICENSE", root / "app/src/main/assets/licenses/llama.cpp/LICENSE")
+
+# Add llama.cpp as a second JNI library while preserving the OCR target.
+replace("app/src/main/jni/CMakeLists.txt",
+"""find_package(OpenCV REQUIRED core imgproc)
+find_package(ncnn REQUIRED)
+""",
+"""find_package(OpenCV REQUIRED core imgproc)
+find_package(ncnn REQUIRED)
+
+# Local text LLM runtime. GGUF weights are downloaded post-install, not bundled.
+set(LLAMA_SRC "${THIRD_PARTY_DIR}/llama.cpp")
+if(NOT EXISTS "${LLAMA_SRC}/CMakeLists.txt")
+    message(FATAL_ERROR "llama.cpp checkout missing: ${LLAMA_SRC}")
+endif()
+set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)
+set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+set(GGML_BACKEND_DL ON CACHE BOOL "" FORCE)
+add_subdirectory("${LLAMA_SRC}" "${CMAKE_CURRENT_BINARY_DIR}/llama.cpp" EXCLUDE_FROM_ALL)
+add_library(ai-chat SHARED ai_chat.cpp)
+target_compile_options(ai-chat PRIVATE -O3 -fvisibility=hidden)
+target_include_directories(ai-chat PRIVATE
+    "${LLAMA_SRC}" "${LLAMA_SRC}/common" "${LLAMA_SRC}/include"
+    "${LLAMA_SRC}/ggml/include" "${LLAMA_SRC}/ggml/src"
+)
+target_link_libraries(ai-chat llama llama-common android log)
+""")
+replace("app/src/main/jni/ai_chat.cpp", "constexpr int   DEFAULT_CONTEXT_SIZE    = 8192;", "constexpr int   DEFAULT_CONTEXT_SIZE    = 4096;")
+replace("app/src/main/jni/ai_chat.cpp", "constexpr int   BATCH_SIZE              = 512;", "constexpr int   BATCH_SIZE              = 128;")
+replace("app/src/main/java/com/arm/aichat/internal/InferenceEngineImpl.kt",
+        '            check(_readyForSystemPrompt) { "System prompt must be set ** RIGHT AFTER ** model loaded!" }\n',
+        '            // Re-applying the system prompt resets native conversation/KV state for the next translation batch.\n')
+
+write("app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/local/LocalModelManager.kt", r'''package eu.kanade.tachiyomi.ui.reader.translate.local
+
+import android.content.Context
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class LocalTranslationModel(
+    val id: String, val name: String, val parameterLabel: String,
+    val quantization: String, val displaySize: String, val minimumBytes: Long, val url: String,
+)
+
+class LocalModelManager(context: Context, private val client: OkHttpClient) {
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("shinpo_local_models", Context.MODE_PRIVATE)
+    private val dir = File(app.filesDir, "local_translation_models").apply { mkdirs() }
+
+    fun models() = CATALOG
+    fun model(id: String) = CATALOG.firstOrNull { it.id == id }
+    fun selectedModelId() = prefs.getString(KEY_SELECTED, "").orEmpty()
+    fun installedIds() = CATALOG.mapNotNull { it.id.takeIf { id -> installedFile(id) != null } }.toSet()
+    fun installedFile(id: String): File? {
+        val spec = model(id) ?: return null
+        return File(dir, "${spec.id}.gguf").takeIf { it.isFile && it.length() >= spec.minimumBytes }
+    }
+    fun select(id: String) {
+        require(model(id) != null && installedFile(id) != null) { "Download the model before selecting it." }
+        prefs.edit().putString(KEY_SELECTED, id).apply()
+    }
+    private fun clearSelection(id: String) {
+        if (selectedModelId() == id) prefs.edit().remove(KEY_SELECTED).apply()
+    }
+
+    suspend fun download(id: String, onProgress: (Long, Long?) -> Unit): File = withContext(Dispatchers.IO) {
+        val spec = model(id) ?: throw IllegalArgumentException("Unknown local model.")
+        installedFile(id)?.let { return@withContext it }
+        val target = File(dir, "${spec.id}.gguf")
+        val part = File(dir, "${spec.id}.gguf.part")
+        for (attempt in 0..1) {
+            val offset = if (part.isFile) part.length() else 0L
+            val request = Request.Builder().url(spec.url).header("Accept-Encoding", "identity")
+                .apply { if (offset > 0) header("Range", "bytes=$offset-") }.get().build()
+            client.newCall(request).execute().use { response ->
+                if (response.code == 416 && offset > 0 && attempt == 0) {
+                    part.delete()
+                    return@use
+                }
+                if (response.code != 200 && response.code != 206) throw IOException("Model download failed (HTTP ${response.code}).")
+                val body = response.body ?: throw IOException("Empty model response.")
+                val append = offset > 0 && response.code == 206
+                if (!append) part.delete()
+                val base = if (append) offset else 0L
+                val len = body.contentLength().takeIf { it >= 0 }
+                val total = len?.let { base + it }
+                body.byteStream().use { input ->
+                    FileOutputStream(part, append).use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var done = base
+                        var reported = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            done += count
+                            if (done - reported >= 2L * 1024L * 1024L) {
+                                onProgress(done, total)
+                                reported = done
+                            }
+                        }
+                        output.fd.sync()
+                        onProgress(done, total)
+                    }
+                }
+                if (total != null && part.length() != total) {
+                    throw IOException("Incomplete download (${part.length()} of $total bytes); retry to resume.")
+                }
+                if (part.length() < spec.minimumBytes) throw IOException("Downloaded model file is incomplete.")
+                if (target.exists() && !target.delete()) throw IOException("Cannot replace existing model file.")
+                if (!part.renameTo(target)) throw IOException("Cannot finalize downloaded model.")
+                return@withContext target
+            }
+        }
+        throw IOException("The server rejected the resume request. Retry the download.")
+    }
+
+    suspend fun delete(id: String) = withContext(Dispatchers.IO) {
+        require(model(id) != null)
+        val file = File(dir, "$id.gguf")
+        val part = File(dir, "$id.gguf.part")
+        if (file.exists() && !file.delete()) throw IOException("Could not delete model.")
+        if (part.exists() && !part.delete()) throw IOException("Could not delete partial download.")
+        clearSelection(id)
+    }
+
+    companion object {
+        private const val KEY_SELECTED = "selected_model"
+        val CATALOG = listOf(
+            LocalTranslationModel(
+                "qwen35-2b", "Qwen 3.5 2B", "2B", "Q4_K_M · GGUF", "حوالي 1.28 GB", 1_000_000_000L,
+                "https://huggingface.co/Vana-Labs/llm-qwen/resolve/main/Qwen3.5-2B-Q4_K_M.gguf?download=true",
+            ),
+            LocalTranslationModel(
+                "qwen35-4b", "Qwen 3.5 4B", "4B", "Q4_K_M · GGUF", "حوالي 2.74 GB", 2_000_000_000L,
+                "https://huggingface.co/Vana-Labs/llm-qwen/resolve/main/Qwen3.5-4B-Q4_K_M.gguf?download=true",
+            ),
+        )
+    }
+}
+''')
+
+write("app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/local/LocalLlmRuntime.kt", r'''package eu.kanade.tachiyomi.ui.reader.translate.local
+
+import android.content.Context
+import com.arm.aichat.InferenceEngine
+import com.arm.aichat.internal.InferenceEngineImpl
+import com.arm.aichat.isModelLoaded
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.IOException
+
+/** Owns llama.cpp's one native context; concurrent inference calls are serialized. */
+class LocalLlmRuntime(context: Context, private val models: LocalModelManager) {
+    private val app = context.applicationContext
+    private val mutex = Mutex()
+    private var engine: InferenceEngine? = null
+    private var loadedId: String? = null
+
+    suspend fun generate(id: String, system: String, user: String): String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val file = models.installedFile(id) ?: throw IOException("Download the selected local model first.")
+            val native = getEngine()
+            awaitInitialized(native)
+            val state = native.state.value
+            if (state is InferenceEngine.State.Error) {
+                native.cleanUp()
+                loadedId = null
+            } else if (loadedId != null && loadedId != id && state.isModelLoaded) {
+                native.cleanUp()
+                loadedId = null
+            }
+            if (native.state.value == InferenceEngine.State.Initialized) {
+                native.loadModel(file.absolutePath)
+                loadedId = id
+            } else if (loadedId != id || !native.state.value.isModelLoaded) {
+                throw IllegalStateException("Local inference engine is not ready.")
+            }
+            native.setSystemPrompt(system)
+            val output = native.sendUserPrompt(user, 1024).toList().joinToString("")
+            if (output.isBlank()) throw IOException("Local model returned an empty response.")
+            output
+        }
+    }
+
+    suspend fun unload(id: String? = null) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val native = engine ?: return@withLock
+            if (id != null && loadedId != id) return@withLock
+            val state = native.state.value
+            if (state.isModelLoaded || state is InferenceEngine.State.Error) native.cleanUp()
+            loadedId = null
+        }
+    }
+
+    private fun getEngine(): InferenceEngine {
+        engine?.let { return it }
+        return InferenceEngineImpl.getInstance(app).also { engine = it }
+    }
+
+    private suspend fun awaitInitialized(native: InferenceEngine) {
+        val state = withTimeout(120_000L) {
+            native.state.first {
+                it == InferenceEngine.State.Initialized || it.isModelLoaded || it is InferenceEngine.State.Error
+            }
+        }
+        if (state is InferenceEngine.State.Error) {
+            throw IllegalStateException("Could not initialize local AI engine.", state.exception)
+        }
+    }
+}
+''')
+
+write("app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/LocalModelsScreen.kt", r'''package eu.kanade.tachiyomi.ui.reader.translate.ui
+
+import android.text.format.Formatter
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.ui.reader.translate.TranslationPreferences
+import eu.kanade.tachiyomi.ui.reader.translate.local.LocalLlmRuntime
+import eu.kanade.tachiyomi.ui.reader.translate.local.LocalModelManager
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import tachiyomi.presentation.core.components.material.Scaffold
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+class LocalModelsScreen : Screen() {
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val manager = remember { Injekt.get<LocalModelManager>() }
+        val runtime = remember { Injekt.get<LocalLlmRuntime>() }
+        val prefs = remember { Injekt.get<TranslationPreferences>() }
+        var installed by remember { mutableStateOf(manager.installedIds()) }
+        var selected by remember { mutableStateOf(manager.selectedModelId()) }
+        var busy by remember { mutableStateOf<String?>(null) }
+        var progress by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+        var error by remember { mutableStateOf<String?>(null) }
+        fun refresh() { installed = manager.installedIds(); selected = manager.selectedModelId() }
+
+        Scaffold(topBar = { scroll ->
+            AppBar(title = "نماذج الترجمة المحلية", navigateUp = { navigator.pop() }, scrollBehavior = scroll)
+        }) { padding ->
+            LazyColumn(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                contentPadding = padding,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("نزّل النموذج الذي تريده. تُحفظ الأوزان داخل مساحة شينبو الخاصة ويمكن حذفها متى شئت.")
+                        Text(
+                            "بعد التنزيل يعمل محلياً دون إرسال نصوص OCR إلى خادم Qwen. هذه النماذج نصية فقط ولا تنفذ OCR أو تحليل الصور.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                }
+                items(manager.models(), key = { it.id }) { model ->
+                    val file = manager.installedFile(model.id)
+                    val ready = model.id in installed
+                    val chosen = selected == model.id
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(model.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${model.parameterLabel} · ${model.quantization} · ${model.displaySize}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
+                            if (ready && file != null) Text(
+                                "مثبّت · ${Formatter.formatFileSize(context, file.length())}",
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            if (busy == model.id) Text("جارٍ التنزيل: ${((progress[model.id] ?: 0f) * 100).toInt()}%")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!ready) {
+                                    Button(enabled = busy == null, onClick = {
+                                        busy = model.id
+                                        error = null
+                                        scope.launch {
+                                            try {
+                                                manager.download(model.id) { done, total ->
+                                                    val fraction = if (total != null && total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+                                                    scope.launch(Dispatchers.Main.immediate) {
+                                                        progress = progress + (model.id to fraction)
+                                                    }
+                                                }
+                                                if (manager.selectedModelId().isBlank()) manager.select(model.id)
+                                                prefs.requestRetranslate()
+                                                refresh()
+                                                context.toast("اكتمل تنزيل ${model.name}")
+                                            } catch (e: Exception) {
+                                                error = e.message ?: "فشل تنزيل النموذج"
+                                            } finally {
+                                                busy = null
+                                                progress = progress - model.id
+                                                refresh()
+                                            }
+                                        }
+                                    }) { Text("تنزيل") }
+                                } else {
+                                    if (!chosen) OutlinedButton(enabled = busy == null, onClick = {
+                                        manager.select(model.id)
+                                        prefs.requestRetranslate()
+                                        refresh()
+                                    }) { Text("اختيار") }
+                                    else Text("النموذج المحدد", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.primary)
+                                    OutlinedButton(enabled = busy == null, onClick = {
+                                        busy = model.id
+                                        scope.launch {
+                                            try {
+                                                runtime.unload(model.id)
+                                                manager.delete(model.id)
+                                                prefs.requestRetranslate()
+                                                refresh()
+                                            } catch (e: Exception) {
+                                                error = e.message ?: "تعذر حذف النموذج"
+                                            } finally {
+                                                busy = null
+                                                refresh()
+                                            }
+                                        }
+                                    }) { Text("حذف") }
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    Text(
+                        "المصدر: Hugging Face · Qwen 3.5 · Apache-2.0. يلزم اتصال مستقر ومساحة تخزين كافية.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(bottom = 16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+''')
+
+# Local translation routing through the same prompt formatter/parser as cloud AI.
+p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TextTranslator.kt"
+d = read(p)
+anchor = "import eu.kanade.tachiyomi.ui.reader.translate.ai.ChatMessage\n"
+if d.count(anchor) != 1: raise SystemExit("TextTranslator imports changed")
+d = d.replace(anchor, anchor +
+    "import eu.kanade.tachiyomi.ui.reader.translate.local.LocalLlmRuntime\n"
+    "import eu.kanade.tachiyomi.ui.reader.translate.local.LocalModelManager\n", 1)
+old_ctor = """    private val bing: BingWebTranslator,
+    private val caiyun: CaiyunWebTranslator,
+) {"""
+new_ctor = """    private val bing: BingWebTranslator,
+    private val caiyun: CaiyunWebTranslator,
+    private val localModels: LocalModelManager,
+    private val localRuntime: LocalLlmRuntime,
+) {"""
+if d.count(old_ctor) != 1: raise SystemExit("TextTranslator constructor changed")
+d = d.replace(old_ctor, new_ctor, 1)
+old_sig = """    fun signature(): String {
+        if (online()) return "${effectiveEngine()}|b${preferences.batchSize().get()}|e${preferences.epoch().get()}"
+"""
+new_sig = """    fun signature(): String {
+        if (effectiveEngine() == TranslationEngine.LOCAL_AI.id) {
+            return "${TranslationEngine.LOCAL_AI.id}|${localModels.selectedModelId()}|b${preferences.batchSize().get()}|e${preferences.epoch().get()}"
+        }
+        if (online()) return "${effectiveEngine()}|b${preferences.batchSize().get()}|e${preferences.epoch().get()}"
+"""
+if d.count(old_sig) != 1: raise SystemExit("TextTranslator signature changed")
+d = d.replace(old_sig, new_sig, 1)
+d = d.replace(
+    "    private fun online() = effectiveEngine() != TranslationEngine.AI.id\n",
+    "    private fun online() = effectiveEngine() !in setOf(TranslationEngine.AI.id, TranslationEngine.LOCAL_AI.id)\n", 1
+)
+old_translate = """    suspend fun translate(request: TranslateRequest): TranslateResult {
+        if (online()) {
+"""
+if d.count(old_translate) != 1: raise SystemExit("TextTranslator translate changed")
+d = d.replace(old_translate, """    suspend fun translate(request: TranslateRequest): TranslateResult {
+        if (effectiveEngine() == TranslationEngine.LOCAL_AI.id) return attemptLocal(request)
+        if (online()) {
+""", 1)
+old_retry = """    suspend fun retryLowQuality(request: TranslateRequest): TranslateResult {
+        if (online()) {
+"""
+if d.count(old_retry) != 1: raise SystemExit("TextTranslator retry changed")
+d = d.replace(old_retry, """    suspend fun retryLowQuality(request: TranslateRequest): TranslateResult {
+        if (effectiveEngine() == TranslationEngine.LOCAL_AI.id) {
+            return attemptLocal(TranslateRequest(request.texts, request.source, request.target, null, qualityRetry = true))
+        }
+        if (online()) {
+""", 1)
+anchor_attempt = "    private suspend fun attempt(profile: AiProfile, request: TranslateRequest): TranslateResult {\n"
+local_attempt = """    private suspend fun attemptLocal(request: TranslateRequest): TranslateResult {
+        val modelId = localModels.selectedModelId()
+        val model = localModels.model(modelId)
+            ?: throw PageTranslationException("Choose and download a local Qwen model in Reader settings > Local AI models.")
+        if (localModels.installedFile(modelId) == null) throw PageTranslationException("Download ${model.name} before selecting Local AI.")
+        val system = LlmPrompt.system(
+            PromptOptions(
+                source = request.source,
+                target = request.target,
+                template = StyleTemplate.fromId(preferences.styleTemplate().get()),
+                customStyle = preferences.customStyle().get(),
+                profileInstructions = "You are Shinpo's on-device manga translation engine. Follow the JSON output format exactly. Do not add explanations or reveal private reasoning.",
+                withImage = false,
+                qualityRetry = request.qualityRetry,
+            ),
+        )
+        val user = LlmPrompt.user(request.texts)
+        suspend fun ask(text: String): List<String> =
+            LlmPrompt.parse(localRuntime.generate(modelId, system, text), request.texts.size)
+        val translated = try {
+            ask(user)
+        } catch (e: PageTranslationException) {
+            ask(user + "\\n\\nReturn exactly ${request.texts.size} indexed JSON objects and do not omit any index.")
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            throw PageTranslationException("Local ${model.name} failed: ${e.message ?: e.javaClass.simpleName}", e)
+        }
+        return TranslateResult(translated, false, model.name)
+    }
+
+"""
+if d.count(anchor_attempt) != 1: raise SystemExit("TextTranslator attempt point changed")
+write(p, d.replace(anchor_attempt, local_attempt + anchor_attempt, 1))
+
+# Dependency injection in existing preference module.
+p = "app/src/main/java/eu/kanade/tachiyomi/di/PreferenceModule.kt"
+d = read(p)
+anchor = "import eu.kanade.tachiyomi.ui.reader.translate.ai.KeyVault\n"
+if d.count(anchor) != 1: raise SystemExit("PreferenceModule imports changed")
+d = d.replace(anchor, anchor +
+    "import eu.kanade.tachiyomi.ui.reader.translate.local.LocalLlmRuntime\n"
+    "import eu.kanade.tachiyomi.ui.reader.translate.local.LocalModelManager\n", 1)
+old_factory = """        addSingletonFactory {
+            AiClient(get<NetworkHelper>().client)
+        }
+        addSingletonFactory {
+            TextTranslator(get(), get(), get(), GoogleWebTranslator(get<NetworkHelper>().client), BingWebTranslator(get<NetworkHelper>().client), CaiyunWebTranslator(get<NetworkHelper>().client))
+        }
+"""
+new_factory = """        addSingletonFactory { AiClient(get<NetworkHelper>().client) }
+        addSingletonFactory { LocalModelManager(get<Application>(), get<NetworkHelper>().client) }
+        addSingletonFactory { LocalLlmRuntime(get<Application>(), get()) }
+        addSingletonFactory {
+            TextTranslator(
+                get(), get(), get(),
+                GoogleWebTranslator(get<NetworkHelper>().client),
+                BingWebTranslator(get<NetworkHelper>().client),
+                CaiyunWebTranslator(get<NetworkHelper>().client),
+                get(), get(),
+            )
+        }
+"""
+if d.count(old_factory) != 1: raise SystemExit("PreferenceModule factory changed")
+write(p, d.replace(old_factory, new_factory, 1))
+
+# Reader translation settings: engine selector plus local model manager screen.
+p = "app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsReaderScreen.kt"
+d = read(p)
+anchor = "import eu.kanade.tachiyomi.ui.reader.translate.ui.AiModelScreen\n"
+if d.count(anchor) != 1: raise SystemExit("Reader settings imports changed")
+d = d.replace(anchor, anchor + "import eu.kanade.tachiyomi.ui.reader.translate.ui.LocalModelsScreen\n", 1)
+old_engine = """                    TranslationEngine.AI.id to stringResource(KMR.strings.translate_engine_ai),
+                    TranslationEngine.ONLINE.id to stringResource(KMR.strings.translate_engine_online),
+"""
+new_engine = """                    TranslationEngine.AI.id to stringResource(KMR.strings.translate_engine_ai),
+                    TranslationEngine.LOCAL_AI.id to "Local AI · Qwen 3.5 (on-device)",
+                    TranslationEngine.ONLINE.id to stringResource(KMR.strings.translate_engine_online),
+"""
+if d.count(old_engine) != 1: raise SystemExit("Reader engine selector changed")
+d = d.replace(old_engine, new_engine, 1)
+old_pref = """            Preference.PreferenceItem.TextPreference(
+                title = stringResource(KMR.strings.pref_page_translation_ai_model),
+                subtitle = stringResource(KMR.strings.pref_page_translation_ai_model_summary),
+                onClick = { navigator.push(AiModelScreen()) },
+            ),
+"""
+new_pref = old_pref + """            Preference.PreferenceItem.TextPreference(
+                title = "نماذج الذكاء الاصطناعي المحلية",
+                subtitle = "تنزيل أو حذف Qwen 3.5 2B و4B واختيار المحرك المحلي للترجمة دون إنترنت.",
+                onClick = { navigator.push(LocalModelsScreen()) },
+            ),
+"""
+if d.count(old_pref) != 1: raise SystemExit("Reader AI model entry changed")
+write(p, d.replace(old_pref, new_pref, 1))
+
+replace(
+    "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationPreferences.kt",
+    'enum class TranslationEngine(val id: String) {\n    AI("ai"),\n',
+    'enum class TranslationEngine(val id: String) {\n    AI("ai"),\n    LOCAL_AI("local-ai"),\n',
+)
+replace("app/build.gradle.kts", 'version = "3.31.5"', 'version = "3.31.6"')
+prepare = ".github/scripts/prepare_ocr_native.sh"
+if (root / prepare).is_file(): replace(prepare, '"cmake;3.31.5"', '"cmake;3.31.6"')
+
+print("Shinpo local Qwen patch applied.")
