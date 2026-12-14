@@ -85,9 +85,11 @@ if "fun scaleFactor(" not in planner:
 
         val area = width.toLong() * height.toLong()
         // Leave a small rounding margin because the caller rounds scaled bitmap dimensions to integers.
-        val budgetScale = sqrt(pixelBudget.toDouble() / area).toFloat() * 0.999f
-        val sideScale = targetMaxSide / max(width, height).toFloat()
-        return min(min(sideScale, maxEnlarge), budgetScale).coerceAtLeast(0.05f)
+        val desiredScale = min(targetMaxSide / max(width, height).toFloat(), maxEnlarge)
+        val budgetScale = sqrt(pixelBudget.toDouble() / area).toFloat()
+        // Apply a rounding margin only when the memory budget is the active constraint.
+        val safeBudgetScale = if (budgetScale <= desiredScale) budgetScale * 0.999f else budgetScale
+        return min(desiredScale, safeBudgetScale).coerceAtLeast(0.05f)
     }
 
 """
