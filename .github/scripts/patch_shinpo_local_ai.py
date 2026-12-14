@@ -854,4 +854,215 @@ write(p, d.replace(old, new, 1))
 
 print("Shinpo local Qwen runtime/native hardening applied.")
 
+
+# Add a separate context envelope for local Qwen and carry nearby OCR dialogue into each batch.
+p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TextTranslator.kt"
+d = read(p)
+old = """    val pageJpeg: ByteArray?,
+    val qualityRetry: Boolean = false,
+)
+"""
+new = """    val pageJpeg: ByteArray?,
+    val qualityRetry: Boolean = false,
+    /** Nearby OCR blocks used only as dialogue context by local text models. */
+    val contextTexts: List<String> = emptyList(),
+)
+"""
+if d.count(old) != 1: raise SystemExit("TranslateRequest context-field anchor changed")
+d = d.replace(old, new, 1)
+old = """        if (effectiveEngine() == TranslationEngine.LOCAL_AI.id) {
+            return "\${TranslationEngine.LOCAL_AI.id}|\${localModels.selectedModelId()}|b\${preferences.batchSize().get()}|e\${preferences.epoch().get()}"
+        }
+"""
+new = """        if (effectiveEngine() == TranslationEngine.LOCAL_AI.id) {
+            return listOf(
+                TranslationEngine.LOCAL_AI.id,
+                localModels.selectedModelId(),
+                preferences.styleTemplate().get(),
+                preferences.customStyle().get().hashCode(),
+                preferences.batchSize().get(),
+                preferences.epoch().get(),
+            ).joinToString("|")
+        }
+"""
+if d.count(old) != 1: raise SystemExit("Local AI cache signature anchor changed")
+d = d.replace(old, new, 1)
+old = """            return attemptLocal(TranslateRequest(request.texts, request.source, request.target, null, qualityRetry = true))
+"""
+new = """            return attemptLocal(
+                TranslateRequest(
+                    texts = request.texts,
+                    source = request.source,
+                    target = request.target,
+                    pageJpeg = null,
+                    qualityRetry = true,
+                    contextTexts = request.contextTexts,
+                ),
+            )
+"""
+if d.count(old) != 1: raise SystemExit("Local AI quality retry anchor changed")
+d = d.replace(old, new, 1)
+old = """        val user = LlmPrompt.user(request.texts)
+"""
+new = """        val user = if (request.contextTexts.isEmpty()) {
+            LlmPrompt.user(request.texts)
+        } else {
+            LlmPrompt.userWithContext(request.texts, request.contextTexts)
+        }
+"""
+if d.count(old) != 1: raise SystemExit("Local AI context payload anchor changed")
+write(p, d.replace(old, new, 1))
+
+p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationPrompt.kt"
+d = read(p)
+old = '        append("The user message is a JSON array of indexed objects in reading order: OCR-detected text blocks. ")'
+new = '        append("The user message is either a JSON array of indexed OCR text blocks, or a JSON object with separate context and items arrays. Context is nearby dialogue background only: use it to understand speakers and continuity, never translate it or include it in the answer. Translate only the indexed items and preserve every item index exactly once. ")'
+if d.count(old) != 1: raise SystemExit("LlmPrompt context instruction anchor changed")
+d = d.replace(old, new, 1)
+anchor = """    /** Extracts the JSON array of strings from an LLM reply, tolerating code fences and prose around it. */
+"""
+method = """    /** Context is separate so neighboring bubbles inform meaning without being repainted. */
+    fun userWithContext(texts: List<String>, contextTexts: List<String>): String = buildJsonObject {
+        put(
+            "context",
+            buildJsonArray {
+                contextTexts.map(String::trim).filter(String::isNotEmpty).forEach { value ->
+                    add(buildJsonObject { put("t", value) })
+                }
+            },
+        )
+        put(
+            "items",
+            buildJsonArray {
+                texts.forEachIndexed { index, text ->
+                    add(buildJsonObject {
+                        put("i", index)
+                        put("t", text)
+                    })
+                }
+            },
+        )
+    }.toString()
+
+"""
+if d.count(anchor) != 1: raise SystemExit("LlmPrompt userWithContext insertion anchor changed")
+write(p, d.replace(anchor, method + anchor, 1))
+
+# Attach nearby OCR blocks to each Qwen batch, but never send that context to cloud providers.
+p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt"
+d = read(p)
+old = """        val batchLimit = preferences.batchSize().get().coerceIn(1, TranslationBatchPlanner.MAX_ITEMS)
+
+        data class Planned"""
+new = """        val batchLimit = preferences.batchSize().get().coerceIn(1, TranslationBatchPlanner.MAX_ITEMS)
+        val localAi = preferences.engine().get() == TranslationEngine.LOCAL_AI.id
+
+        data class Planned"""
+if d.count(old) != 1: raise SystemExit("translateAll Local AI mode anchor changed")
+d = d.replace(old, new, 1)
+old = """            val parts = plannedBatch.batch.parts
+            val requestTexts = parts.map { it.text }
+            var locked = false
+"""
+new = """            val parts = plannedBatch.batch.parts
+            val requestTexts = parts.map { it.text }
+            val batchIndexes = parts.map { it.blockIndex }.toSet()
+            val contextTexts = if (localAi) {
+                texts.indices
+                    .filter { candidate ->
+                        candidate !in batchIndexes && batchIndexes.any { current ->
+                            kotlin.math.abs(candidate - current) <= 4
+                        }
+                    }
+                    .sortedWith(
+                        compareBy<Int> { candidate ->
+                            batchIndexes.minOf { current -> kotlin.math.abs(candidate - current) }
+                        }.thenBy { it },
+                    )
+                    .take(6)
+                    .sorted()
+                    .map { texts[it].take(180) }
+                    .filter(String::isNotBlank)
+            } else {
+                emptyList()
+            }
+            var locked = false
+"""
+if d.count(old) != 1: raise SystemExit("translateAll context selection anchor changed")
+d = d.replace(old, new, 1)
+old = "val first = translator.translate(TranslateRequest(requestTexts, source, target, image))"
+new = "val first = translator.translate(TranslateRequest(requestTexts, source, target, image, contextTexts = contextTexts))"
+if d.count(old) != 1: raise SystemExit("translateAll translator call anchor changed")
+d = d.replace(old, new, 1)
+old = """                                pageJpeg = null,
+                                qualityRetry = true,
+                            ),"""
+new = """                                pageJpeg = null,
+                                qualityRetry = true,
+                                contextTexts = contextTexts,
+                            ),"""
+if d.count(old) != 1: raise SystemExit("translateAll quality retry context anchor changed")
+d = d.replace(old, new, 1)
+
+old = """                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        logcat(LogPriority.WARN, error) { "Arabic-script quality retry failed for one translation batch" }
+"""
+new = """                        }
+                        val unresolved = failed.filter { index ->
+                            !TranslationQualityGate.inspect(requestTexts[index], acceptedTexts[index], target, source).accepted
+                        }
+                        if (localAi && unresolved.isNotEmpty()) {
+                            throw PageTranslationException(
+                                "Local Qwen did not return valid target-language translations for \${unresolved.size} item(s) in this batch.",
+                            )
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        if (localAi) {
+                            throw PageTranslationException(
+                                "Local Qwen quality retry failed: \${error.message ?: error.javaClass.simpleName}",
+                                error,
+                            )
+                        }
+                        logcat(LogPriority.WARN, error) { "Arabic-script quality retry failed for one translation batch" }
+"""
+if d.count(old) != 1: raise SystemExit("translateAll unresolved quality anchor changed")
+d = d.replace(old, new, 1)
+
+old = """            } catch (error: Exception) {
+                logcat(LogPriority.WARN, error) { "Translation batch failed; trying one bounded alternate-provider retry" }
+                acceptedTexts = try {
+"""
+new = """            } catch (error: Exception) {
+                if (localAi) {
+                    throw PageTranslationException(
+                        "Local Qwen failed on this translation batch: \${error.message ?: error.javaClass.simpleName}",
+                        error,
+                    )
+                }
+                logcat(LogPriority.WARN, error) { "Translation batch failed; trying one bounded alternate-provider retry" }
+                acceptedTexts = try {
+"""
+if d.count(old) != 1: raise SystemExit("translateAll silent local failure anchor changed")
+write(p, d.replace(old, new, 1))
+
+# Local AI is selectable directly from the reader's floating translation window.
+p = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt"
+d = read(p)
+old = """        TranslationEngine.AI.id to stringResource(KMR.strings.translate_engine_ai),
+        TranslationEngine.ONLINE.id to "Google Translate",
+"""
+new = """        TranslationEngine.AI.id to stringResource(KMR.strings.translate_engine_ai),
+        TranslationEngine.LOCAL_AI.id to "Local AI · Qwen 3.5",
+        TranslationEngine.ONLINE.id to "Google Translate",
+"""
+if d.count(old) != 1: raise SystemExit("Popup Local AI chooser anchor changed")
+write(p, d.replace(old, new, 1))
+
+print("Shinpo local Qwen context integration applied.")
+
 print("Shinpo local Qwen patch applied.")
