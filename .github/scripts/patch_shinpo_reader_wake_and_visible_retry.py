@@ -1,0 +1,544 @@
+#!/usr/bin/env python3
+"""Add bounded Latin OCR recovery, pen-exit wakeup, and viewport-scoped retry."""
+from __future__ import annotations
+import sys
+from pathlib import Path
+
+if len(sys.argv) != 2:
+    raise SystemExit("usage: patch_shinpo_reader_wake_and_visible_retry.py <shinpo-source-root>")
+root = Path(sys.argv[1]).resolve()
+if not (root / "app/src/main/java").is_dir():
+    raise SystemExit(f"Not a Shinpo source tree: {root}")
+
+def read(relative: str) -> str:
+    path = root / relative
+    if not path.is_file():
+        raise SystemExit(f"Required source file is missing: {relative}")
+    return path.read_text(encoding="utf-8")
+
+def write(relative: str, value: str) -> None:
+    (root / relative).write_text(value, encoding="utf-8", newline="\n")
+
+def once(value: str, old: str, new: str, label: str) -> str:
+    count = value.count(old)
+    if count != 1:
+        raise SystemExit(f"{label}: expected one anchor, found {count}")
+    return value.replace(old, new, 1)
+
+def add_import(value: str, existing: str, new: str, label: str) -> str:
+    if new in value:
+        return value
+    return once(value, existing, existing + "\n" + new, label)
+
+def add_before_final_brace(value: str, addition: str, label: str) -> str:
+    index = value.rfind("\n}")
+    if index < 0:
+        raise SystemExit(f"{label}: class closing brace not found")
+    return value[:index] + "\n" + addition.rstrip() + value[index:]
+
+# 1) Resolve AUTO to a Latin-script recogniser only when page evidence is strongly Latin.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguageProfiles.kt"
+value = read(path)
+anchor = """    /** Prefer the manga-trained FP32 recogniser for Japanese/Chinese pages, including vertical text. */"""
+addition = """    /**
+     * Resolve AUTO to a Latin-script recogniser only when the page evidence is strongly Latin.
+     * This affects missed-region/second-look recognition, never the user's translation language.
+     */
+    fun recognitionLanguage(language: String, blocks: List<TextBlock>): String {
+        if (language != TranslationLanguages.AUTO || prefersManga(language, blocks)) return language
+        var letters = 0
+        var latin = 0
+        for (block in blocks) {
+            for (char in block.text) {
+                if (!char.isLetter()) continue
+                letters++
+                if (Character.UnicodeScript.of(char.code) == Character.UnicodeScript.LATIN) latin++
+            }
+        }
+        return if (latin >= 4 && letters > 0 && latin * 100 >= letters * 85) "und-Latn" else language
+    }
+
+    /** Whether an automatic or explicit page is sufficiently Latin to use the V5 Latin reader. */
+    fun prefersLatin(language: String, blocks: List<TextBlock>): Boolean {
+        if (language != TranslationLanguages.AUTO) {
+            val tag = parse(language)
+            return tag.script == "latn" || tag.legacyCode == "rs_latin" ||
+                tag.language == "en" || tag.language in latinLanguages
+        }
+        return recognitionLanguage(language, blocks) == "und-Latn"
+    }
+
+"""
+value = once(value, anchor, addition + anchor, "Add conservative AUTO-to-Latin model routing")
+write(path, value)
+
+# 2) Route Auto's uncovered-region pass through the Latin head when ML Kit evidence supports it.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngine.kt"
+value = read(path)
+value = once(
+    value,
+    "                val ppEngine = selectPaddleEngine(sourceLanguage, mlKitBlocks)\n",
+    "                val ppEngine = selectPaddleEngine(sourceLanguage, mlKitBlocks)\n" +
+    "                val ppLanguage = OcrLanguageProfiles.recognitionLanguage(sourceLanguage, mlKitBlocks)\n",
+    "Route Auto missed-region OCR by detected writing system",
+)
+value = once(
+    value,
+    "action = { ppEngine.recogniseUncovered(bitmap, sourceLanguage, confident) }",
+    "action = { ppEngine.recogniseUncovered(bitmap, ppLanguage, confident) }",
+    "Use Latin profile for Auto missed regions",
+)
+value = once(
+    value,
+    "action = { ppEngine.recognise(bitmap, sourceLanguage) }",
+    "action = { ppEngine.recognise(bitmap, ppLanguage) }",
+    "Use selected script profile for Auto full-page recovery",
+)
+# Recheck very short numeric readings and low-confidence short Latin tokens, never rewrite them.
+value = once(
+    value,
+    """        val visibleCharacters = text.count { !it.isWhitespace() }
+        val symbols = text.count { it in STRAY_SYMBOLS }
+        return visibleCharacters > 0 && symbols > 0 && symbols * 4 >= visibleCharacters""",
+    """        val compact = text.filterNot(Char::isWhitespace)
+        if (compact.length in 1..2 && compact.all(Char::isDigit)) return true
+        val visibleCharacters = text.count { !it.isWhitespace() }
+        val letters = text.count(Char::isLetter)
+        val confidence = line.confidence
+        if (script == Script.LATIN && letters in 2..12 && !text.any(Char::isWhitespace) &&
+            (confidence == null || !confidence.isFinite() || confidence < 0.55f)
+        ) return true
+        if (script == Script.LATIN && letters >= 3 && compact.any(Char::isDigit) &&
+            confidence != null && confidence.isFinite() && confidence < 0.80f
+        ) return true
+        val symbols = text.count { it in STRAY_SYMBOLS }
+        return visibleCharacters > 0 && symbols > 0 && symbols * 4 >= visibleCharacters""",
+    "Recheck short Latin words and ambiguous digit lookalikes",
+)
+write(path, value)
+
+# 3) Closer Look selectively rereads low-confidence short Latin tokens and short numbers.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt"
+value = read(path)
+value = once(
+    value,
+    """    fun reasons(line: TextBlock, language: String): List<String> {
+        val text = line.text
+        val floor = confidenceFloor(scriptOf(line, language))
+        if (floor <= 0f || text.isBlank()) return emptyList()
+        val reasons = ArrayList<String>()
+        if (looksMisread(text)) reasons += "suspect marks"
+        if (suspectBrackets(text)) reasons += "suspect brackets"
+        val confidence = line.confidence
+        if (confidence == null || !confidence.isFinite() || confidence < floor) {
+            reasons += "confidence ${confidence ?: "none"} under $floor"
+        }
+        return reasons
+    }""",
+    """    const val SHORT_LATIN_CONFIDENCE = 0.55f
+
+    fun reasons(line: TextBlock, language: String): List<String> {
+        val text = line.text
+        if (text.isBlank()) return emptyList()
+        val script = scriptOf(line, language)
+        val reasons = ArrayList<String>()
+        val compact = text.filterNot(Char::isWhitespace)
+        if (compact.length in 1..2 && compact.all(Char::isDigit)) {
+            reasons += "short numeric lookalike"
+        }
+        if (script == Script.LATIN) {
+            val letters = text.count(Char::isLetter)
+            val confidence = line.confidence
+            if (letters in 2..12 && !text.any(Char::isWhitespace) &&
+                (confidence == null || !confidence.isFinite() || confidence < SHORT_LATIN_CONFIDENCE)
+            ) {
+                reasons += "short Latin low confidence"
+            }
+            if (letters >= 3 && compact.any(Char::isDigit) &&
+                confidence != null && confidence.isFinite() && confidence < 0.80f
+            ) {
+                reasons += "mixed Latin-digit lookalike"
+            }
+            return reasons
+        }
+        val floor = confidenceFloor(script)
+        if (floor <= 0f) return reasons
+        if (looksMisread(text)) reasons += "suspect marks"
+        if (suspectBrackets(text)) reasons += "suspect brackets"
+        val confidence = line.confidence
+        if (confidence == null || !confidence.isFinite() || confidence < floor) {
+            reasons += "confidence ${confidence ?: "none"} under $floor"
+        }
+        return reasons
+    }""",
+    "Add targeted short Latin and numeric closer-look triggers",
+)
+write(path, value)
+
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt"
+value = read(path)
+value = once(
+    value,
+    """                                val closer = CloserLook(
+                                    primaryId = readEngine.id,
+                                    secondary = if (OcrLanguageProfiles.prefersManga(ocrLanguage, lines) && readEngine !== paddleMangaOcr) {
+                                        paddleMangaOcr
+                                    } else {
+                                        paddleSmallOcr
+                                    },
+                                    language = ocrLanguage,
+                                    maxPixels = maxOcrRegionPixels,
+                                )""",
+    """                                val closerManga = OcrLanguageProfiles.prefersManga(ocrLanguage, lines)
+                                val closerLatin = !closerManga && OcrLanguageProfiles.prefersLatin(ocrLanguage, lines) &&
+                                    (readEngine === mlKitOcr || readEngine === ascentAutoOcr)
+                                val closerLanguage = OcrLanguageProfiles.recognitionLanguage(ocrLanguage, lines)
+                                val closer = CloserLook(
+                                    primaryId = readEngine.id,
+                                    secondary = when {
+                                        closerManga && readEngine !== paddleMangaOcr -> paddleMangaOcr
+                                        closerLatin -> paddleOcrV5
+                                        else -> paddleSmallOcr
+                                    },
+                                    language = closerLanguage,
+                                    maxPixels = maxOcrRegionPixels,
+                                )""",
+    "Use the V5 Latin model for selective Auto/ML Kit closer-look",
+)
+write(path, value)
+
+# 4) Pen cancellation emits a wake signal; successful selection strokes stay unchanged.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindowState.kt"
+value = read(path)
+value = once(
+    value,
+    "    data class RetryRequest(val id: Long, val chapterId: Long, val pageIndex: Int)\n",
+    """    data class RetryRequest(val id: Long, val chapterId: Long, val pageIndex: Int)
+    data class VisibleRetryRequest(val id: Long, val chapterId: Long, val pageIndex: Int)
+    val visibleRetryRequests = MutableSharedFlow<VisibleRetryRequest>(extraBufferCapacity = 16)
+    private data class VisibleRetryKey(val id: Long, val chapterId: Long, val pageIndex: Int)
+    private val activeVisibleRetryTasks = mutableSetOf<VisibleRetryKey>()
+    private val primaryRetrySuccess = mutableMapOf<Long, Boolean>()
+    private val visibleRetrySuccess = mutableMapOf<Long, Boolean>()
+""",
+    "Add shared viewport retry coordination",
+)
+value = once(
+    value,
+    "    val selecting = MutableStateFlow(false)\n",
+    """    val selecting = MutableStateFlow(false)
+    /** Cancelling the drawing tool wakes incomplete OCR on pages currently visible in the reader. */
+    val selectionStopRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
+
+    fun stopSelectionAndWakeOcr() {
+        if (selecting.value) {
+            selecting.value = false
+            selectionStopRequests.tryEmit(Unit)
+        }
+    }
+""",
+    "Add OCR wake signal when free selection is cancelled",
+)
+value = once(
+    value,
+    """    @Synchronized
+    fun requestRetry(chapterId: Long, pageIndex: Int) {
+        val request = RetryRequest(++nextRetryId, chapterId, pageIndex)
+        retryRequests.update { it + request }
+        retrying.value = true
+        retryCompleted.value = false
+    }
+
+    fun finishRetry(requestId: Long, success: Boolean) {
+        retryRequests.update { requests -> requests.filterNot { it.id == requestId } }
+        retrying.value = retryRequests.value.isNotEmpty()
+        retryCompleted.value = success
+    }""",
+    """    @Synchronized
+    fun requestRetry(chapterId: Long, pageIndex: Int, includeVisible: Boolean = false) {
+        val request = RetryRequest(++nextRetryId, chapterId, pageIndex)
+        retryRequests.update { it + request }
+        primaryRetrySuccess[request.id] = true
+        visibleRetrySuccess[request.id] = true
+        retrying.value = true
+        retryCompleted.value = false
+        if (includeVisible) visibleRetryRequests.tryEmit(VisibleRetryRequest(request.id, chapterId, pageIndex))
+    }
+
+    @Synchronized
+    fun beginVisibleRetry(requestId: Long, chapterId: Long, pageIndex: Int): Boolean {
+        val added = activeVisibleRetryTasks.add(VisibleRetryKey(requestId, chapterId, pageIndex))
+        if (added) {
+            visibleRetrySuccess.putIfAbsent(requestId, true)
+            retrying.value = true
+            retryCompleted.value = false
+        }
+        return added
+    }
+
+    @Synchronized
+    fun finishVisibleRetry(requestId: Long, chapterId: Long, pageIndex: Int, success: Boolean) {
+        if (!activeVisibleRetryTasks.remove(VisibleRetryKey(requestId, chapterId, pageIndex))) return
+        visibleRetrySuccess[requestId] = (visibleRetrySuccess[requestId] ?: true) && success
+        updateRetryStatus()
+    }
+
+    @Synchronized
+    fun finishRetry(requestId: Long, success: Boolean) {
+        retryRequests.update { requests -> requests.filterNot { it.id == requestId } }
+        primaryRetrySuccess[requestId] = success
+        updateRetryStatus()
+    }
+
+    private fun updateRetryStatus() {
+        val pending = retryRequests.value.isNotEmpty() || activeVisibleRetryTasks.isNotEmpty()
+        retrying.value = pending
+        if (!pending) {
+            retryCompleted.value = primaryRetrySuccess.values.all { it } && visibleRetrySuccess.values.all { it }
+            primaryRetrySuccess.clear()
+            visibleRetrySuccess.clear()
+        }
+    }""",
+    "Add visible-page retry broadcast and completion tracking",
+)
+write(path, value)
+
+# 5) All explicit cancellation paths wake OCR; a completed drawn selection does not.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/SelectionOverlay.kt"
+value = read(path)
+value = once(value, "BackHandler { TranslationWindowState.selecting.value = false }",
+              "BackHandler { TranslationWindowState.stopSelectionAndWakeOcr() }",
+              "Wake OCR after Back cancels free selection")
+value = once(
+    value,
+    "TranslationWindowState.selecting.value = false\n                    }\n                }\n            }",
+    "TranslationWindowState.stopSelectionAndWakeOcr()\n                    }\n                }\n            }",
+    "Wake OCR after toolbar tap cancels free selection",
+)
+value = once(value,
+             ".clickable { TranslationWindowState.selecting.value = false }",
+             ".clickable { TranslationWindowState.stopSelectionAndWakeOcr() }",
+             "Wake OCR after the selection hint cancels free selection")
+write(path, value)
+
+path = "app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt"
+value = read(path)
+value = once(
+    value,
+    "                            TranslationWindowState.selecting.value = false\n                            TranslationWindowState.pending.value = emptyList()",
+    "                            TranslationWindowState.stopSelectionAndWakeOcr()\n                            TranslationWindowState.pending.value = emptyList()",
+    "Wake OCR when the free-selection toolbar button is turned off",
+)
+call = "TranslationWindowState.requestRetry(chapterId, pageIndex)"
+if value.count(call) != 2:
+    raise SystemExit(f"ReaderAppBars visible retry: expected two calls, found {value.count(call)}")
+value = value.replace(call, "TranslationWindowState.requestRetry(chapterId, pageIndex, includeVisible = true)")
+write(path, value)
+
+for path in [
+    "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt",
+    "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindow.kt",
+]:
+    value = read(path)
+    call = "TranslationWindowState.requestRetry(chapterId, pageIndex)"
+    if call not in value:
+        raise SystemExit(f"{path}: visible retry call not found")
+    value = value.replace(call, "TranslationWindowState.requestRetry(chapterId, pageIndex, includeVisible = true)")
+    if path.endswith("TranslationExperienceWindow.kt"):
+        value = value.replace(
+            "else -> \"إعادة فحص وترجمة الصفحة الحالية\"",
+            "else -> \"إعادة فحص الصفحة وما يظهر على الشاشة\"",
+        )
+        value = value.replace(
+            "يعيد قراءة الصفحة الحالية بالمستوى الدقيق ويتجاوز كاش نتيجة الصفحة؛ يمكن الضغط مرة أخرى لطلب إعادة جديدة.",
+            "يعيد قراءة الصفحة الحالية والمناطق الظاهرة على الشاشة، ويحتفظ بالترجمات خارج الإطار المرئي.",
+        )
+    write(path, value)
+
+# 6) Other visible webtoon holders join the retry request and process only their current viewport.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt"
+value = read(path)
+value = add_import(value, "import kotlinx.coroutines.flow.collectLatest", "import kotlinx.coroutines.flow.collect", "Import visible retry collector")
+value = once(
+    value,
+    "    private var translationRetryJob: Job? = null\n",
+    "    private var translationRetryJob: Job? = null\n    private var visibleRetryJob: Job? = null\n    private var selectionWakeJob: Job? = null\n",
+    "Track viewport retry and selection wake subscriptions",
+)
+bind_anchor = """        selectionJob?.cancel()
+        selectionJob = scope.launch {
+            TranslationWindowState.selections.collect { selection ->"""
+addition = """        selectionWakeJob?.cancel()
+        selectionWakeJob = scope.launch {
+            TranslationWindowState.selectionStopRequests.collect {
+                val current = this@WebtoonPageHolder.page ?: return@collect
+                if (
+                    current.status == Page.State.Ready &&
+                    frame.visibleImageFractions() != null &&
+                    translationPreferences.enabled().get() &&
+                    !translationComplete &&
+                    !translationInFlight
+                ) {
+                    setImage()
+                }
+            }
+        }
+        visibleRetryJob?.cancel()
+        visibleRetryJob = scope.launch {
+            TranslationWindowState.visibleRetryRequests.collect { request ->
+                val current = this@WebtoonPageHolder.page ?: return@collect
+                if (
+                    current.chapter.chapter.id != request.chapterId ||
+                    current.index == request.pageIndex ||
+                    !translationPreferences.enabled().get()
+                ) return@collect
+                val visibleBounds = android.graphics.Rect()
+                if (!frame.getGlobalVisibleRect(visibleBounds) || visibleBounds.isEmpty) return@collect
+                if (!TranslationWindowState.beginVisibleRetry(request.id, current.chapter.chapter.id, current.index)) {
+                    return@collect
+                }
+                var success = false
+                try {
+                    val ready = current.statusFlow.first {
+                        it == Page.State.Ready || it is Page.State.Error
+                    }
+                    if (ready == Page.State.Ready && frame.visibleImageFractions() != null) {
+                        success = setImage(forceRetranslate = true)
+                    }
+                } finally {
+                    TranslationWindowState.finishVisibleRetry(
+                        request.id,
+                        current.chapter.chapter.id,
+                        current.index,
+                        success,
+                    )
+                }
+            }
+        }
+"""
+value = once(value, bind_anchor, addition + bind_anchor, "Subscribe visible webtoon holders to OCR wake and retry")
+value = once(
+    value,
+    "        selectionJob?.cancel()\n        selectionJob = null\n        originalImageBytes = null",
+    "        selectionJob?.cancel()\n        selectionJob = null\n        selectionWakeJob?.cancel()\n        selectionWakeJob = null\n        visibleRetryJob?.cancel()\n        visibleRetryJob = null\n        originalImageBytes = null",
+    "Cancel viewport and wake subscriptions when a webtoon holder is recycled",
+)
+write(path, value)
+
+# Pager is a single visible page/spread; wake its foreground page when the pen is cancelled.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerPageHolder.kt"
+value = read(path)
+value = add_import(value, "import kotlinx.coroutines.flow.collectLatest", "import kotlinx.coroutines.flow.collect", "Import selection wake collector")
+value = once(
+    value,
+    "    private var selectionJob: Job? = null\n",
+    "    private var selectionJob: Job? = null\n    private var selectionWakeJob: Job? = null\n",
+    "Track selection-exit OCR wake subscription",
+)
+anchor = "        selectionJob = scope.launch {\n            TranslationWindowState.selections.collect { selection ->"
+wake = """        selectionWakeJob = scope.launch {
+            TranslationWindowState.selectionStopRequests.collect {
+                if (
+                    PageOrder.selectedPage() == (page.chapter.chapter.id to page.index) &&
+                    page.status == Page.State.Ready &&
+                    translationPreferences.enabled().get() &&
+                    !translationComplete &&
+                    !translationInFlight
+                ) {
+                    setImage()
+                }
+            }
+        }
+"""
+value = once(value, anchor, wake + anchor, "Wake the current pager page after pen cancellation")
+value = once(
+    value,
+    "        selectionJob?.cancel()\n        selectionJob = null\n        originalImageBytes = null",
+    "        selectionJob?.cancel()\n        selectionJob = null\n        selectionWakeJob?.cancel()\n        selectionWakeJob = null\n        originalImageBytes = null",
+    "Cancel pager selection wake subscription when detached",
+)
+write(path, value)
+
+# 7) Focused regressions for Latin/numeric recovery and Auto's Latin model route.
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt"
+value = read(path)
+test = """    @Test
+    fun shortLowConfidenceLatinWordsSuchAsBossAreSentForASecondLook() {
+        UncertainTextDetector.reasons(line("boss", 0.50f), "auto").isNotEmpty() shouldBe true
+        UncertainTextDetector.reasons(line("boss", 0.80f), "auto").shouldBeEmpty()
+        DoubtedReading.isDoubted(line("boss", 0.50f), "auto") shouldBe true
+        DoubtedReading.isDoubted(line("boss", 0.90f), "auto") shouldBe false
+    }
+
+    @Test
+    fun shortNumericTokensAreReconsideredWithoutRewritingGenuineLongerNumbers() {
+        UncertainTextDetector.reasons(line("10", 0.99f), "auto").isNotEmpty() shouldBe true
+        DoubtedReading.isDoubted(line("10", 0.99f), "auto") shouldBe true
+        DoubtedReading.isDoubted(line("2026", 0.99f), "auto") shouldBe false
+    }
+
+"""
+value = add_before_final_brace(value, test, "Add Latin and numeric OCR recovery tests")
+write(path, value)
+
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguageProfilesTest.kt"
+value = read(path)
+test = """    @Test
+    fun autoRoutesStronglyLatinPageEvidenceToTheLatinRecognizerOnly() {
+        val english = listOf(
+            TextBlock(android.graphics.Rect(0, 0, 100, 20), "AND STICK CLOSE TO"),
+            TextBlock(android.graphics.Rect(0, 30, 80, 50), "boss"),
+        )
+        OcrLanguageProfiles.recognitionLanguage("auto", english) shouldBe "und-Latn"
+        OcrLanguageProfiles.prefersLatin("auto", english) shouldBe true
+
+        val mixed = english + TextBlock(android.graphics.Rect(0, 60, 100, 90), "こんにちは")
+        OcrLanguageProfiles.recognitionLanguage("auto", mixed) shouldBe "auto"
+        OcrLanguageProfiles.prefersLatin("auto", mixed) shouldBe false
+        OcrLanguageProfiles.recognitionLanguage("en", english) shouldBe "en"
+    }
+
+"""
+value = add_before_final_brace(value, test, "Test conservative Auto Latin model routing")
+write(path, value)
+
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngineTest.kt"
+value = read(path)
+value = once(
+    value,
+    "        var lastExisting: List<TextBlock> = emptyList()\n",
+    "        var lastExisting: List<TextBlock> = emptyList()\n        var lastLanguage: String? = null\n",
+    "Capture language selected for Auto PP recovery tests",
+)
+value = once(
+    value,
+    "            fullPageCalls++\n            return fullPage(bitmap, sourceLanguage)",
+    "            fullPageCalls++\n            lastLanguage = sourceLanguage\n            return fullPage(bitmap, sourceLanguage)",
+    "Record the full-page PP language",
+)
+value = once(
+    value,
+    "            uncoveredCalls++\n            lastExisting = alreadyRead",
+    "            uncoveredCalls++\n            lastLanguage = sourceLanguage\n            lastExisting = alreadyRead",
+    "Record the uncovered-region PP language",
+)
+test = """    @Test
+    fun autoRoutesAnEnglishOnlyPagesMissedRegionsThroughTheLatinPpRecognizer() = runBlocking {
+        val mlKit = FakeMlKit { _, _ ->
+            listOf(block(1, 1, "The hero stays close to his boss", confidence = 0.92f))
+        }
+        val paddle = FakePaddle(
+            fullPage = { _, _ -> emptyList() },
+            uncovered = { _, _, _ -> listOf(block(25, 25, "missed English word")) },
+        )
+        val result = AscentAutoOcrEngine(mlKit, paddle).recognise(page(), TranslationLanguages.AUTO)
+
+        assertTrue(result.any { it.text == "missed English word" })
+        assertEquals("und-Latn", paddle.lastLanguage)
+    }
+
+"""
+value = add_before_final_brace(value, test, "Test the Auto Latin PP fallback path")
+write(path, value)
+
+print("Applied selective Latin OCR recovery, pen-exit wakeup and visible-viewport retry.")
