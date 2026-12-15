@@ -323,6 +323,23 @@ new_load = '''        } catch (error: Throwable) {
         throw IllegalStateException("Page ${page.index} did not become ready after bounded retries; later pages were not advanced.")
     }'''
 lookahead = once(lookahead, old_load, new_load, "Retry each upcoming page without allowing the cursor to skip it")
+
+# Enforce selection-safe lookahead after all earlier source transforms.
+# Page selection queues the latest request; it must not cancel the active chapter scan.
+if "activeJob?.join()" not in lookahead:
+    lookahead = lookahead.replace(
+        "activeJob?.cancelAndJoin()",
+        "activeJob?.join()",
+    )
+if "activeJob?.join()" not in lookahead:
+    raise SystemExit("Lookahead must join the active chapter scan before switching requests.")
+lookahead = lookahead.replace(
+    "activeJob?.cancel()\\n        requests.trySend(request)",
+    "requests.trySend(request)",
+)
+if "activeJob?.cancel()\\n        requests.trySend(request)" in lookahead:
+    raise SystemExit("Page selection must not cancel active chapter lookahead.")
+
 lookahead = once(
     lookahead,
     """        const val LOAD_TIMEOUT_MS = 20_000L
