@@ -36,6 +36,75 @@ def add_before_final_brace(value: str, addition: str, label: str) -> str:
         raise SystemExit(f"{label}: class closing brace not found")
     return value[:index] + "\n" + addition.rstrip() + value[index:]
 
+# 0) AGP is published in Google Maven. Resolve it there before Plugin Portal can redirect
+# to rate-limited Maven Central; this is build infrastructure only, not runtime dependencies.
+path = "buildSrc/build.gradle.kts"
+value = read(path)
+value = once(
+    value,
+    """repositories {
+    // Resolve Maven Central artifacts from the mirror before hitting rate-limited Central.
+    maven(url = "https://maven-central.storage-download.googleapis.com/maven2")
+    gradlePluginPortal()
+    google()
+    mavenCentral()
+}""",
+    """repositories {
+    google()
+    maven(url = "https://maven-central.storage-download.googleapis.com/maven2")
+    gradlePluginPortal()
+    mavenCentral()
+}""",
+    "Resolve Android Gradle Plugin from Google Maven before Plugin Portal",
+)
+write(path, value)
+
+path = "buildSrc/settings.gradle.kts"
+value = read(path)
+value = once(
+    value,
+    """pluginManagement {
+    repositories {
+        // buildSrc is an independent build; declare the mirror here as well.
+        maven(url = "https://maven-central.storage-download.googleapis.com/maven2")
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+}""",
+    """pluginManagement {
+    repositories {
+        google()
+        // buildSrc is an independent build; declare the mirror here as well.
+        maven(url = "https://maven-central.storage-download.googleapis.com/maven2")
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}""",
+    "Prioritise Google Maven in buildSrc plugin resolution",
+)
+write(path, value)
+
+path = "settings.gradle.kts"
+value = read(path)
+value = once(
+    value,
+    """    repositories {
+        // Prefer Google's Maven Central mirror to avoid rate limits on repo.maven.apache.org.
+        maven(url = "https://maven-central.storage-download.googleapis.com/maven2")
+        gradlePluginPortal()
+        google()
+        mavenCentral()""",
+    """    repositories {
+        google()
+        // Prefer Google's Maven Central mirror to avoid rate limits on repo.maven.apache.org.
+        maven(url = "https://maven-central.storage-download.googleapis.com/maven2")
+        gradlePluginPortal()
+        mavenCentral()""",
+    "Prioritise Google Maven in root plugin resolution",
+)
+write(path, value)
+
 # 1) Resolve AUTO to a Latin-script recogniser only when page evidence is strongly Latin.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguageProfiles.kt"
 value = read(path)
