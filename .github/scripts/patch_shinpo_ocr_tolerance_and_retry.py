@@ -241,12 +241,9 @@ value = once(
 )
 write(path, value)
 
-# 5c) Keep the merge regression below the newly calibrated 0.40 supplemental-add floor.
+# 5c) Keep the Closer Look merge regression below the calibrated 0.40 add floor.
 # A 0.40 PP-OCR line is now intentionally eligible; 0.39 must remain rejected.
 path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt"
-value = read(path)
-# No-op guard: the failing fixture belongs to AscentAutoOcrEngineTest, not CloserLookTest.
-path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngineTest.kt"
 value = read(path)
 value = once(
     value,
