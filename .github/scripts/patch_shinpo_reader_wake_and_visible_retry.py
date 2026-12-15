@@ -126,18 +126,23 @@ path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt"
 value = read(path)
 value = once(
     value,
-    """        val text = line.text
-        val floor = confidenceFloor(scriptOf(line, language))
-        if (floor <= 0f || text.isBlank()) return emptyList()
-        val reasons = ArrayList<String>()""",
-    """        val text = line.text
-        if (text.isBlank()) return emptyList()
-        val script = scriptOf(line, language)
-        val reasons = ArrayList<String>()
-        val compact = text.filterNot(Char::isWhitespace)
+    "    fun reasons(line: TextBlock, language: String): List<String> {",
+    "    private const val SHORT_LATIN_CONFIDENCE = 0.55f\n\n    fun reasons(line: TextBlock, language: String): List<String> {",
+    "Add a selective Latin second-look confidence floor",
+)
+value = once(
+    value,
+    """        val compact = text.filterNot(Char::isWhitespace)
         if (compact.length in 1..2 && compact.all(Char::isDigit)) {
             reasons += "short numeric lookalike"
         }
+        val floor = confidenceFloor(scriptOf(line, language))
+        if (floor <= 0f) return reasons""",
+    """        val compact = text.filterNot(Char::isWhitespace)
+        if (compact.length in 1..2 && compact.all(Char::isDigit)) {
+            reasons += "short numeric lookalike"
+        }
+        val script = scriptOf(line, language)
         if (script == Script.LATIN) {
             val letters = text.count(Char::isLetter)
             val confidence = line.confidence
