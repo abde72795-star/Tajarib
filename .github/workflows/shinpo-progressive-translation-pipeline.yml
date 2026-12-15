@@ -107,6 +107,9 @@ jobs:
           expected="$RUNNER_TEMP/expected-source-files.txt"
           actual="$RUNNER_TEMP/actual-source-files.txt"
           cat > "$expected" <<'FILES'
+          buildSrc/build.gradle.kts
+          buildSrc/settings.gradle.kts
+          settings.gradle.kts
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngine.kt
           app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CleanBackground.kt
@@ -144,6 +147,8 @@ jobs:
           FILES
           sort -o "$expected" "$expected"
           git status --short -- \
+            buildSrc \
+            settings.gradle.kts \
             app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate \
             app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt \
             app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerPageHolder.kt \
