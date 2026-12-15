@@ -171,6 +171,148 @@ value = once(
 
 write(path, value)
 
+# 2b) Do not reject short English words or 1-letter dialogue solely by generic length gates.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessor.kt"
+value = read(path)
+value = once(
+    value,
+    "        val confidenceThreshold = confidenceThresholdPercent.coerceIn(0, 100) / 100f",
+    """        val configuredThreshold = confidenceThresholdPercent.coerceIn(0, 100) / 100f
+        val letterCount = text.count(Char::isLetter)
+        val wordCount = text.trim().split(Regex("\\\\s+")).count { it.any(Char::isLetter) }
+        val shortDialogue = letterCount in 1..6 || (letterCount <= 18 && wordCount in 2..4)
+        val smallBox = (bottom - top) < maxOf(3f, minOf(pageWidth, pageHeight) * 0.0045f) * 1.6f
+        // Short dialogue is common in comics; keep a non-zero floor but don't apply the
+        // page-wide confidence slider unchanged to 2–6-letter words or compact phrases.
+        val confidenceThreshold = if (shortDialogue || smallBox) minOf(configuredThreshold, 0.35f) else configuredThreshold""",
+    "Apply a bounded confidence floor to short dialogue and compact phrases",
+)
+value = once(
+    value,
+    """        val minimumLetters = when {
+            profile.script == CandidateScript.CJK -> 1
+            else -> 2
+        }""",
+    """        val minimumLetters = when {
+            profile.script == CandidateScript.CJK -> 1
+            profile.script == CandidateScript.LATIN && letters == 1 &&
+                confidence != null && confidence.isFinite() && confidence >= 0.90f -> 1
+            else -> 2
+        }""",
+    "Keep a single Latin character only when OCR confidence is very high",
+)
+write(path, value)
+
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLanguageGate.kt"
+value = read(path)
+value = once(
+    value,
+    "        val detections = blocks.map { detect(it.text, allowArabicFallback) }",
+    """        val detections = blocks.map { detect(it.text, allowArabicFallback) }
+        // Individually short English fragments often fall below ML Kit language-ID confidence.
+        // Identify their combined Latin context once, then use it only for otherwise-unidentified
+        // Latin blocks; this does not override a confidently detected language on any block.
+        val latinContext = latinContextText(blocks.map { it.text })
+        val latinContextLetters = latinContext.count(Char::isLetter)
+        val hasLatinDetection = detections.any { it?.language in LATIN_LANGUAGES }
+        val contextDetection = if (
+            primaryLanguage == TranslationLanguages.AUTO &&
+            !hasLatinDetection &&
+            latinContextLetters >= 8
+        ) detect(latinContext, allowArabicFallback) else null""",
+    "Collect page-level Latin context for short OCR fragments",
+)
+value = once(
+    value,
+    """        detections.forEachIndexed { index, detection ->
+            if (detection != null) {
+                val letters = blocks[index].text.count(Char::isLetter).coerceAtLeast(1)
+                weights[detection.language] = (weights[detection.language] ?: 0.0) + letters * detection.confidence
+            }
+        }""",
+    """        detections.forEachIndexed { index, detection ->
+            if (detection != null) {
+                val letters = blocks[index].text.count(Char::isLetter).coerceAtLeast(1)
+                weights[detection.language] = (weights[detection.language] ?: 0.0) + letters * detection.confidence
+            }
+        }
+        if (contextDetection != null) {
+            weights[contextDetection.language] =
+                (weights[contextDetection.language] ?: 0.0) + latinContextLetters * contextDetection.confidence
+        }""",
+    "Include combined Latin evidence when individual fragments are unidentified",
+)
+value = once(
+    value,
+    "            if (latinFallback != null && doubtful && letters >= 2 && ScriptDetector.detect(texts[index]) == Script.LATIN) {",
+    "            if (latinFallback != null && doubtful && letters >= 1 && ScriptDetector.detect(texts[index]) == Script.LATIN) {",
+    "Retain single-letter Latin dialogue when page context establishes its language",
+)
+value = once(
+    value,
+    "    // KMK -->\n    internal fun assignAllowed",
+    """    internal fun latinContextText(texts: List<String>): String =
+        texts.asSequence()
+            .filter { ScriptDetector.detect(it) == Script.LATIN }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
+
+    // KMK -->
+    internal fun assignAllowed""",
+    "Expose the page-level Latin context builder for regression tests",
+)
+write(path, value)
+
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessorTest.kt"
+value = read(path)
+test = """    @Test
+    fun shortDialogueWordsGetBoundedConfidenceAndOneClearLetterIsRetained() {
+        fun accepted(text: String, confidence: Float) = OcrPostProcessor.isAcceptedCandidate(
+            text = text, left = 10, top = 10, right = 40, bottom = 30,
+            pageWidth = 100, pageHeight = 1000, confidence = confidence,
+            confidenceThresholdPercent = 80, backgroundIsClean = { true },
+        )
+        accepted("yes", 0.40f) shouldBe true
+        accepted("boss", 0.40f) shouldBe true
+        accepted("thank", 0.40f) shouldBe true
+        accepted("i see", 0.40f) shouldBe true
+        accepted("boss", 0.30f) shouldBe false
+        accepted("n", 0.95f) shouldBe true
+        accepted("n", 0.89f) shouldBe false
+    }
+
+"""
+value = add_before_final_brace(value, test, "Add regression coverage for short Latin word lengths")
+write(path, value)
+
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLanguageGateTest.kt"
+value = read(path)
+test = """    @Test
+    fun shortLatinFragmentsRetainPageContextAndOneLetterDialogue() {
+        TranslationLanguageGate.latinContextText(listOf("i", "see", "yes", "boss", "thank")) shouldBe
+            "i see yes boss thank"
+        TranslationLanguageGate.assignAllowed(
+            listOf("n", "i see", "yes", "boss", "thank"),
+            listOf(null, null, null, null, null),
+            setOf("en"),
+        ) shouldBe mapOf(0 to "en", 1 to "en", 2 to "en", 3 to "en", 4 to "en")
+    }
+
+"""
+value = add_before_final_brace(value, test, "Test short Latin fallback and page-level context assembly")
+write(path, value)
+
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt"
+value = read(path)
+value = once(
+    value,
+    '        DoubtedReading.isDoubted(line("ok", 0.4f), "en") shouldBe false',
+    '        DoubtedReading.isDoubted(line("ok", 0.4f), "en") shouldBe true\n        DoubtedReading.isDoubted(line("ok", 0.8f), "en") shouldBe false',
+    "Update the stale Latin short-token test for selective low-confidence rereads",
+)
+write(path, value)
+
 # 3) Closer Look selectively rereads low-confidence short Latin tokens and short numbers.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt"
 value = read(path)
@@ -196,7 +338,10 @@ value = once(
         if (script == Script.LATIN) {
             val letters = text.count(Char::isLetter)
             val confidence = line.confidence
-            if (letters in 2..12 && !text.any(Char::isWhitespace) &&
+            val wordCount = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+            val shortWordOrPhrase = (letters in 2..12 && !text.any(Char::isWhitespace)) ||
+                (letters in 2..6 && wordCount == 2)
+            if (shortWordOrPhrase &&
                 (confidence == null || !confidence.isFinite() || confidence < SHORT_LATIN_CONFIDENCE)
             ) reasons += "short Latin low confidence"
             if (letters >= 3 && compact.any(Char::isDigit) &&
@@ -499,9 +644,13 @@ write(path, value)
 path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt"
 value = read(path)
 test = """    @Test
-    fun shortLowConfidenceLatinWordsSuchAsBossAreSentForASecondLook() {
-        UncertainTextDetector.reasons(line("boss", 0.50f), "auto").isNotEmpty() shouldBe true
-        UncertainTextDetector.reasons(line("boss", 0.80f), "auto").shouldBeEmpty()
+    fun shortLowConfidenceLatinWordsAndPhrasesAreSentForASecondLook() {
+        listOf("yes", "boss", "thank").forEach { word ->
+            UncertainTextDetector.reasons(line(word, 0.50f), "auto").isNotEmpty() shouldBe true
+            UncertainTextDetector.reasons(line(word, 0.80f), "auto").shouldBeEmpty()
+        }
+        UncertainTextDetector.reasons(line("i see", 0.50f), "auto").isNotEmpty() shouldBe true
+        UncertainTextDetector.reasons(line("i see", 0.80f), "auto").shouldBeEmpty()
         DoubtedReading.isDoubted(line("boss", 0.50f), "auto") shouldBe true
         DoubtedReading.isDoubted(line("boss", 0.90f), "auto") shouldBe false
     }
