@@ -182,7 +182,13 @@ jobs:
           grep -Fq 'MIN_DISPATCH_CHARS = 100' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt
           grep -Fq 'PageCompletion.isComplete' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           grep -Fq 'activeJob?.join()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLookahead.kt
-          grep -Fq 'BubbleRegionDetector.Session(bitmap)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          grep -Fq 'BubbleRegionDetector.Session(bitmap, maxOcrRegionPixels)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          grep -Fq 'fastRecoveryFinished' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          grep -Fq 'FAST_UNCOVERED_REGIONS = 4' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          grep -Fq 'maxRegions - readNow' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt
+          grep -Fq 'maxRegions.coerceIn(1, MAX_LINES)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrEngine.kt
+          grep -Fq 'LookaheadPagePolicy.shouldRetryAccurately' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLookahead.kt
+          grep -Fq 'completed: Boolean' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLookahead.kt
           grep -Fq 'TINY, NO_MAJORITY, NO_SEED, ESCAPED, MISSES_TEXT, TOO_SMALL, TOO_BIG, SPARSE' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageRenderer.kt
           grep -Fq 'const val SLACK_CHARS = 0' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
           grep -Fq 'private const val STRIP_HEIGHT = 1500' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
