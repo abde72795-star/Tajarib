@@ -90,9 +90,13 @@ value = once(
 )
 value = once(
     value,
-    "action = { ppEngine.recognise(bitmap, sourceLanguage) }",
-    "action = { ppEngine.recognise(bitmap, ppLanguage) }",
-    "Use selected script profile for Auto full-page recovery",
+    `failures += "PP-OCR could not isolate uncovered regions; using full-page fallback."
+                    runRecoverableOcr(
+                        action = { ppEngine.recognise(bitmap, sourceLanguage) },`,
+    `failures += "PP-OCR could not isolate uncovered regions; using full-page fallback."
+                    runRecoverableOcr(
+                        action = { ppEngine.recognise(bitmap, ppLanguage) },`,
+    "Use selected script profile for Auto missed-region full-page recovery",
 )
 # Recheck very short numeric readings and low-confidence short Latin tokens, never rewrite them.
 value = once(
