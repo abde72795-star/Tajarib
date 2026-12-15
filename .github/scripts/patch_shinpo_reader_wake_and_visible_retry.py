@@ -198,7 +198,8 @@ value = once(
     """        val minimumLetters = when {
             profile.script == CandidateScript.CJK -> 1
             profile.script == CandidateScript.LATIN && letters == 1 &&
-                confidence != null && confidence.isFinite() && confidence >= 0.90f -> 1
+                (value.equals("i", ignoreCase = true) || value.equals("a", ignoreCase = true) ||
+                    (confidence != null && confidence.isFinite() && confidence >= 0.90f)) -> 1
             else -> 2
         }""",
     "Keep a single Latin character only when OCR confidence is very high",
@@ -246,28 +247,75 @@ value = once(
 )
 value = once(
     value,
-    "            if (latinFallback != null && doubtful && letters >= 2 && ScriptDetector.detect(texts[index]) == Script.LATIN) {",
-    "            if (latinFallback != null && doubtful && letters >= 1 && ScriptDetector.detect(texts[index]) == Script.LATIN) {",
-    "Retain single-letter Latin dialogue when page context establishes its language",
+    """            val language = detected[index]
+            if (language != null && language in allowed) return@mapNotNull index to language
+            val letters = texts[index].count(Char::isLetter)
+            val doubtful = language == null || (language in LATIN_LANGUAGES && letters <= SHORT_TEXT_LETTERS)
+            if (latinFallback != null && doubtful && letters >= 2 && ScriptDetector.detect(texts[index]) == Script.LATIN) {
+                index to latinFallback
+            } else {
+                null
+            }""",
+    """            val language = detected[index]
+            val token = texts[index].trim()
+            val letters = token.count(Char::isLetter)
+            val latinFragment = isLatinDialogueFragment(token)
+            val commonSingleLetter = token.equals("i", ignoreCase = true) ||
+                token.equals("a", ignoreCase = true) ||
+                token.equals("n", ignoreCase = true)
+            // Ignore arbitrary isolated Latin glyphs, but preserve common dialogue tokens.
+            if (latinFragment && letters == 1 && !commonSingleLetter) return@mapNotNull null
+            if (language != null && language in allowed) return@mapNotNull index to language
+            val doubtful = language == null || (language in LATIN_LANGUAGES && letters <= SHORT_TEXT_LETTERS)
+            if (latinFallback != null && doubtful && latinFragment && (letters >= 2 || commonSingleLetter)) {
+                index to latinFallback
+            } else {
+                null
+            }""",
+    "Retain short Latin dialogue using Unicode script and a narrow single-letter allow-list",
 )
 value = once(
     value,
     "    // KMK -->\n    internal fun assignAllowed",
-    """    internal fun latinContextText(texts: List<String>): String =
+    """    private fun isLatinDialogueFragment(text: String): Boolean {
+        val letters = text.filter(Char::isLetter)
+        if (letters.isEmpty()) return false
+        if (letters.any { Character.UnicodeScript.of(it.code) != Character.UnicodeScript.LATIN }) return false
+        return text.all { it.isLetter() || it.isWhitespace() || it in "'’.,!?-:" }
+    }
+
+    internal fun latinContextText(texts: List<String>): String =
         texts.asSequence()
-            .filter { ScriptDetector.detect(it) == Script.LATIN }
+            .filter(::isLatinDialogueFragment)
             .map { it.trim() }
-            .filter { it.isNotEmpty() }
+            .filter { token ->
+                token.count(Char::isLetter) >= 2 ||
+                    token.equals("i", ignoreCase = true) ||
+                    token.equals("a", ignoreCase = true) ||
+                    token.equals("n", ignoreCase = true)
+            }
             .joinToString(" ")
 
     // KMK -->
     internal fun assignAllowed""",
-    "Expose the page-level Latin context builder for regression tests",
+    "Expose Unicode-aware Latin dialogue context for language fallback",
+)
 )
 write(path, value)
 
 path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessorTest.kt"
 value = read(path)
+value = add_before_final_brace(value, """    @Test
+    fun commonStandaloneLatinWordsRemainValidButOtherLoneGlyphsNeedHighConfidence() {
+        valid("I") shouldBe true
+        valid("A") shouldBe true
+        valid("i") shouldBe true
+        valid("a") shouldBe true
+        valid("X") shouldBe false
+        valid("n", confidence = 0.95f) shouldBe true
+        valid("n", confidence = 0.89f) shouldBe false
+    }
+""", "Protect common I/A dialogue and keep other lone-glyph noise gated")
 test = """    @Test
     fun shortDialogueWordsGetBoundedConfidenceAndOneClearLetterIsRetained() {
         fun accepted(text: String, confidence: Float) = OcrPostProcessor.isAcceptedCandidate(
@@ -320,12 +368,6 @@ path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt"
 value = read(path)
 value = once(
     value,
-    "    fun reasons(line: TextBlock, language: String): List<String> {",
-    "    private const val SHORT_LATIN_CONFIDENCE = 0.55f\n\n    fun reasons(line: TextBlock, language: String): List<String> {",
-    "Add a selective Latin second-look confidence floor",
-)
-value = once(
-    value,
     """        val compact = text.filterNot(Char::isWhitespace)
         if (compact.length in 1..2 && compact.all(Char::isDigit)) {
             reasons += "short numeric lookalike"
@@ -340,9 +382,15 @@ value = once(
         if (script == Script.LATIN) {
             val letters = text.count(Char::isLetter)
             val confidence = line.confidence
-            val wordCount = text.trim().split(Regex("\\\\s+")).count { it.isNotBlank() }
-            val shortWordOrPhrase = (letters in 2..12 && !text.any(Char::isWhitespace)) ||
-                (letters in 2..6 && wordCount == 2)
+            val words = text.trim().split(Regex("\\\\s+")).filter { it.isNotBlank() }
+            val hasStandaloneDialogueWord = words.any { word ->
+                val token = word.trim { !it.isLetter() }
+                token.equals("i", ignoreCase = true) ||
+                    token.equals("a", ignoreCase = true) ||
+                    token.equals("n", ignoreCase = true)
+            }
+            val shortWordOrPhrase = (letters in 2..12 && words.size == 1) ||
+                (letters in 2..6 && words.size == 2 && hasStandaloneDialogueWord)
             if (shortWordOrPhrase &&
                 (confidence == null || !confidence.isFinite() || confidence < SHORT_LATIN_CONFIDENCE)
             ) reasons += "short Latin low confidence"
@@ -353,7 +401,7 @@ value = once(
         }
         val floor = confidenceFloor(script)
         if (floor <= 0f) return reasons""",
-    "Add targeted short Latin and numeric closer-look triggers",
+    "Use dialogue-aware Latin second-look triggers without false-positive headings",
 )
 write(path, value)
 
@@ -653,6 +701,9 @@ test = """    @Test
         }
         UncertainTextDetector.reasons(line("i see", 0.50f), "auto").isNotEmpty() shouldBe true
         UncertainTextDetector.reasons(line("i see", 0.80f), "auto").shouldBeEmpty()
+        UncertainTextDetector.reasons(line("n no", 0.50f), "auto").isNotEmpty() shouldBe true
+        UncertainTextDetector.reasons(line("ML text", null), "auto").shouldBeEmpty()
+        UncertainTextDetector.reasons(line("ML text", 0.40f), "auto").shouldBeEmpty()
         DoubtedReading.isDoubted(line("boss", 0.50f), "auto") shouldBe true
         DoubtedReading.isDoubted(line("boss", 0.90f), "auto") shouldBe false
     }
