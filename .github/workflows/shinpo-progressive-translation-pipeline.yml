@@ -46,7 +46,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Validate patch script syntax
+      - name: Validate patch script syntax including bubble-context planner
         shell: bash
         run: |
           set -euo pipefail
