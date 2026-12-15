@@ -334,7 +334,7 @@ if "activeJob?.join()" not in lookahead:
 if "activeJob?.join()" not in lookahead:
     raise SystemExit("Lookahead must join the active chapter scan before switching requests.")
 lookahead = lookahead.replace(
-    "activeJob?.cancel()\\n        requests.trySend(request)",
+    "activeJob?.cancel()\n        requests.trySend(request)",
     "requests.trySend(request)",
 )
 if "activeJob?.cancel()\\n        requests.trySend(request)" in lookahead:
@@ -364,9 +364,14 @@ if "import kotlinx.coroutines.delay" not in lookahead:
     lookahead = once(
         lookahead,
         "import kotlinx.coroutines.launch",
-        "import kotlinx.coroutines.launch\\nimport kotlinx.coroutines.delay",
+        "import kotlinx.coroutines.launch\nimport kotlinx.coroutines.delay",
         "Import bounded retry delay",
     )
+if "activeJob?.join()" not in lookahead:
+    raise SystemExit("Active chapter lookahead was not preserved before the next patch stage.")
+if "activeJob?.cancel()\\n        requests.trySend(request)" in lookahead:
+    raise SystemExit("Page selection still cancels active chapter lookahead.")
+write(lookahead_path, lookahead)
 
 
 # 4) Implement the final Ascent th3-style balloon detector. It uses a quantised 25x13
