@@ -220,20 +220,20 @@ value = once(
 )
 value = once(
     value,
-    `text = ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
-                confidence = ordered.mapNotNull { it.confidence }.minOrNull(),`,
-    `text = ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
-                confidence = aggregateTextConfidence(ordered.map { it.text to it.confidence }),`,
+    """text = ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
+                confidence = ordered.mapNotNull { it.confidence }.minOrNull(),""",
+    """text = ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
+                confidence = aggregateTextConfidence(ordered.map { it.text to it.confidence }),""",
     "Use weighted confidence for merged vertical columns",
 )
 value = once(
     value,
-    `ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
+    """ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
                 verticalSource = true,
-                confidence = ordered.mapNotNull { it.confidence }.minOrNull(),`,
-    `ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
+                confidence = ordered.mapNotNull { it.confidence }.minOrNull(),""",
+    """ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
                 verticalSource = true,
-                confidence = aggregateConfidence(ordered),`,
+                confidence = aggregateConfidence(ordered),""",
     "Use weighted confidence for vertical line fragments",
 )
 helper = """    /** A speech block uses all recognised lines; a tiny weak line cannot veto the whole bubble. */
