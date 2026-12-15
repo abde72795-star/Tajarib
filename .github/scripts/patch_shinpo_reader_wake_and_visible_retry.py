@@ -126,23 +126,11 @@ path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt"
 value = read(path)
 value = once(
     value,
-    """    fun reasons(line: TextBlock, language: String): List<String> {
-        val text = line.text
+    """        val text = line.text
         val floor = confidenceFloor(scriptOf(line, language))
         if (floor <= 0f || text.isBlank()) return emptyList()
-        val reasons = ArrayList<String>()
-        if (looksMisread(text)) reasons += "suspect marks"
-        if (suspectBrackets(text)) reasons += "suspect brackets"
-        val confidence = line.confidence
-        if (confidence == null || !confidence.isFinite() || confidence < floor) {
-            reasons += "confidence ${confidence ?: "none"} under $floor"
-        }
-        return reasons
-    }""",
-    """    const val SHORT_LATIN_CONFIDENCE = 0.55f
-
-    fun reasons(line: TextBlock, language: String): List<String> {
-        val text = line.text
+        val reasons = ArrayList<String>()""",
+    """        val text = line.text
         if (text.isBlank()) return emptyList()
         val script = scriptOf(line, language)
         val reasons = ArrayList<String>()
@@ -155,26 +143,14 @@ value = once(
             val confidence = line.confidence
             if (letters in 2..12 && !text.any(Char::isWhitespace) &&
                 (confidence == null || !confidence.isFinite() || confidence < SHORT_LATIN_CONFIDENCE)
-            ) {
-                reasons += "short Latin low confidence"
-            }
+            ) reasons += "short Latin low confidence"
             if (letters >= 3 && compact.any(Char::isDigit) &&
                 confidence != null && confidence.isFinite() && confidence < 0.80f
-            ) {
-                reasons += "mixed Latin-digit lookalike"
-            }
+            ) reasons += "mixed Latin-digit lookalike"
             return reasons
         }
         val floor = confidenceFloor(script)
-        if (floor <= 0f) return reasons
-        if (looksMisread(text)) reasons += "suspect marks"
-        if (suspectBrackets(text)) reasons += "suspect brackets"
-        val confidence = line.confidence
-        if (confidence == null || !confidence.isFinite() || confidence < floor) {
-            reasons += "confidence ${confidence ?: "none"} under $floor"
-        }
-        return reasons
-    }""",
+        if (floor <= 0f) return reasons""",
     "Add targeted short Latin and numeric closer-look triggers",
 )
 write(path, value)
