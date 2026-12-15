@@ -167,27 +167,8 @@ value = once(
                         action = { ppEngine.recognise(bitmap, ppLanguage) },""",
     "Use selected script profile for Auto missed-region full-page recovery",
 )
-# Recheck very short numeric readings and low-confidence short Latin tokens, never rewrite them.
-value = once(
-    value,
-    """        val visibleCharacters = text.count { !it.isWhitespace() }
-        val symbols = text.count { it in STRAY_SYMBOLS }
-        return visibleCharacters > 0 && symbols > 0 && symbols * 4 >= visibleCharacters""",
-    """        val compact = text.filterNot(Char::isWhitespace)
-        if (compact.length in 1..2 && compact.all(Char::isDigit)) return true
-        val visibleCharacters = text.count { !it.isWhitespace() }
-        val letters = text.count(Char::isLetter)
-        val confidence = line.confidence
-        if (script == Script.LATIN && letters in 2..12 && !text.any(Char::isWhitespace) &&
-            (confidence == null || !confidence.isFinite() || confidence < 0.55f)
-        ) return true
-        if (script == Script.LATIN && letters >= 3 && compact.any(Char::isDigit) &&
-            confidence != null && confidence.isFinite() && confidence < 0.80f
-        ) return true
-        val symbols = text.count { it in STRAY_SYMBOLS }
-        return visibleCharacters > 0 && symbols > 0 && symbols * 4 >= visibleCharacters""",
-    "Recheck short Latin words and ambiguous digit lookalikes",
-)
+# DoubtedReading already delegates to the shared Closer Look rules; avoid duplicating its numeric gate.
+
 write(path, value)
 
 # 3) Closer Look selectively rereads low-confidence short Latin tokens and short numbers.
@@ -441,14 +422,15 @@ addition = """        selectionWakeJob?.cancel()
         visibleRetryJob = scope.launch {
             TranslationWindowState.visibleRetryRequests.collect { request ->
                 val current = this@WebtoonPageHolder.page ?: return@collect
+                val currentChapterId = current.chapter.chapter.id ?: return@collect
                 if (
-                    current.chapter.chapter.id != request.chapterId ||
+                    currentChapterId != request.chapterId ||
                     current.index == request.pageIndex ||
                     !translationPreferences.enabled().get()
                 ) return@collect
                 val visibleBounds = android.graphics.Rect()
                 if (!frame.getGlobalVisibleRect(visibleBounds) || visibleBounds.isEmpty) return@collect
-                if (!TranslationWindowState.beginVisibleRetry(request.id, current.chapter.chapter.id, current.index)) {
+                if (!TranslationWindowState.beginVisibleRetry(request.id, currentChapterId, current.index)) {
                     return@collect
                 }
                 var success = false
@@ -462,7 +444,7 @@ addition = """        selectionWakeJob?.cancel()
                 } finally {
                     TranslationWindowState.finishVisibleRetry(
                         request.id,
-                        current.chapter.chapter.id,
+                        currentChapterId,
                         current.index,
                         success,
                     )
