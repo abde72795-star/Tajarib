@@ -552,6 +552,26 @@ value = once(
 )
 write(path, value)
 
+# 9b) Keep the reader toolbar retry controls compatible with the chapter+page request API.
+path = "app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt"
+value = read(path)
+if "import eu.kanade.tachiyomi.ui.reader.translate.PageOrder" not in value:
+    value = once(
+        value,
+        "import eu.kanade.tachiyomi.ui.reader.translate.PageTranslationService",
+        "import eu.kanade.tachiyomi.ui.reader.translate.PageOrder\\nimport eu.kanade.tachiyomi.ui.reader.translate.PageTranslationService",
+        "Import stable page identity into reader toolbar",
+    )
+old_retry_call = "TranslationWindowState.requestRetry((currentPage - 1).coerceAtLeast(0))"
+new_retry_call = """PageOrder.selectedPage()?.let { (chapterId, pageIndex) ->
+                            TranslationWindowState.requestRetry(chapterId, pageIndex)
+                        }"""
+retry_call_count = value.count(old_retry_call)
+if retry_call_count != 2:
+    raise SystemExit(f"Reader toolbar retry controls: expected two legacy calls, found {retry_call_count}")
+value = value.replace(old_retry_call, new_retry_call)
+write(path, value)
+
 # 10) Add the retry control to the active popup UI (TranslationWindow delegates here).
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt"
 value = read(path)
