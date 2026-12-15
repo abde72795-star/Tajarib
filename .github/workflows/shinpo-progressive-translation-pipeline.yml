@@ -97,6 +97,7 @@ jobs:
           actual="$RUNNER_TEMP/actual-source-files.txt"
           cat > "$expected" <<'FILES'
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngine.kt
+          app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CleanBackground.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessor.kt
@@ -130,6 +131,7 @@ jobs:
           sort -o "$expected" "$expected"
           git status --short -- \
             app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate \
+            app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt \
             app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerPageHolder.kt \
             app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt \
             app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate \
@@ -142,6 +144,8 @@ jobs:
           grep -Fq 'private const val REGION_SETTLE_GUARD = 300' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           grep -Fq 'ocr_first_slice_ms=' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageMetrics.kt
           grep -Fq 'retryRequests' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindowState.kt
+          grep -Fq 'PageOrder.selectedPage()?.let' app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
+          ! grep -Fq 'requestRetry((currentPage - 1)' app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
           grep -Fq 'fun selectedPage()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrder.kt
           echo "Patch scope and progressive OCR/retry invariants verified."
 
