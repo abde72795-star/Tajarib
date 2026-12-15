@@ -74,20 +74,20 @@ new_final = '''                val pageComplete = PageCompletion.isComplete(
                 readyPages[readyKey] = pageKey // KMK
                 if (publishStatus) _status.value = Status.Done(cached = false)'''
 service = once(service, old_final, new_final, "Separate OCR/translation/render completion")
-old_group = '''        val regionCache = HashMap<String, Rect>()
-        fun speechRegion(block: TextBlock): Rect {
-            val key = "\${block.box.left}:\${block.box.top}:\${block.box.right}:\${block.box.bottom}"
-            return regionCache.getOrPut(key) { BubbleRegionDetector.detect(bitmap, block.box) }
-        }'''
-new_group = '''        // One detector session per page preserves pixel ownership across OCR lines. Lines in
-        // the same balloon vote for the already-owned component instead of launching a new fill.
+service = once(
+    service,
+    "        val regionCache = HashMap<String, Rect>()",
+    """        // One detector session per page preserves pixel ownership across OCR lines.
         val bubbleSession = BubbleRegionDetector.Session(bitmap)
-        val regionCache = HashMap<String, Rect>()
-        fun speechRegion(block: TextBlock): Rect {
-            val key = "\${block.box.left}:\${block.box.top}:\${block.box.right}:\${block.box.bottom}"
-            return regionCache.getOrPut(key) { bubbleSession.detect(block.box) }
-        }'''
-service = once(service, old_group, new_group, "Share bubble ownership across OCR lines")
+        val regionCache = HashMap<String, Rect>()""",
+    "Share bubble ownership across OCR lines",
+)
+service = once(
+    service,
+    "BubbleRegionDetector.detect(bitmap, block.box)",
+    "bubbleSession.detect(block.box)",
+    "Use the shared page-level bubble session",
+)
 write(service_path, service)
 
 # 2) Restore interrupted chapter work instead of cancelling it whenever a page is selected.
