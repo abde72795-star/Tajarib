@@ -1110,9 +1110,18 @@ service = once(
 )
 write(service_path, service)
 
-# A Closer Look page budget is a total cap across both rounds, not a fresh allowance per round.
+# Include standalone one-letter dialogue tokens (I/A/N) in Fast mode's bounded recovery.
 closer_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt"
 closer = read(closer_path)
+closer = once(
+    closer,
+    """val shortWordOrPhrase = (letters in 2..12 && words.size == 1) ||
+                (letters in 2..6 && words.size == 2 && hasStandaloneDialogueWord)""",
+    """val shortWordOrPhrase = (letters in 2..12 && words.size == 1) ||
+                (letters in 1..6 && words.size == 2 && hasStandaloneDialogueWord) ||
+                (letters == 1 && words.size == 1 && hasStandaloneDialogueWord)""",
+    "Recover standalone I/A/N dialogue tokens at low confidence",
+)
 closer = once(
     closer,
     "            }.take(maxRegions)",
