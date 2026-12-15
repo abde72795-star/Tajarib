@@ -141,6 +141,55 @@ write(path, value)
 # Do not rewrite numeric OCR output into letters from language context.
 # Ambiguous short numeric quick-pass results are retried by the larger recogniser below.
 
+# 5) Auto OCR must re-check short digit-only ML Kit tokens with PP-OCR.
+# A short "10" can be a visual TO/IO confusion. Keep it as a candidate for the
+# second recogniser instead of treating it as a completed, confident region.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngine.kt"
+value = read(path)
+value = once(
+    value,
+    """        val script = UncertainTextDetector.scriptOf(line, language)
+        if (script != Script.LATIN && script != Script.OTHER) return false
+        val text = line.text
+        if (text.isBlank() || text.any { it.code >= 0x250 }) return false
+        val visibleCharacters = text.count { !it.isWhitespace() }""",
+    """        val text = line.text
+        if (text.isBlank() || text.any { it.code >= 0x250 }) return false
+        val compact = text.filterNot(Char::isWhitespace)
+        // Re-read short numeric-only strings, even at high ML Kit confidence. Never rewrite them.
+        if (compact.length in 1..2 && compact.all(Char::isDigit)) return true
+        val script = UncertainTextDetector.scriptOf(line, language)
+        if (script != Script.LATIN && script != Script.OTHER) return false
+        val visibleCharacters = text.count { !it.isWhitespace() }""",
+    "Recheck short digit-only ML Kit readings with PP-OCR",
+)
+write(path, value)
+
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngineTest.kt"
+value = read(path)
+value = add_before_final_brace(value, """    @Test
+    fun shortDigitOnlyMlKitReadingsAreRereadButLongNumbersAreNot() {
+        val mistaken = block(1, 1, "10", confidence = 0.99f)
+        val realYear = block(1, 1, "2026", confidence = 0.99f)
+        assertTrue(DoubtedReading.isDoubted(mistaken, "en"))
+        assertFalse(DoubtedReading.isDoubted(realYear, "en"))
+    }
+
+    @Test
+    fun highConfidencePpReadingCanReplaceAnAmbiguousShortMlKitNumber() {
+        val mistaken = block(1, 1, "10", confidence = 0.99f)
+        val corrected = block(1, 1, "TO", confidence = 0.91f)
+        val merged = DoubtedReading.merge(
+            confident = emptyList(),
+            doubted = listOf(mistaken),
+            pp = listOf(corrected),
+        )
+        assertEquals(listOf("TO"), merged.lines.map { it.text })
+        assertEquals(1, merged.replaced)
+    }
+""", "Add regressions for short digit lookalikes in Auto OCR")
+write(path, value)
+
 # 5a) Split densely stacked detector rows at a slightly stronger horizontal valley.
 # This prevents one CTC crop from containing two tightly spaced dialogue lines.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMath.kt"
