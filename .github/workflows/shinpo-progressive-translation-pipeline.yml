@@ -84,7 +84,7 @@ jobs:
           git -C work/shinpo-source diff --check
           git -C work/shinpo-source diff --stat
 
-      - name: Apply chapter-safe completion, exact batching and Ascent th3 bubble detection
+      - name: Apply chapter-safe completion, bubble-context dispatch and Ascent th3 detection
         shell: bash
         run: |
           set -euo pipefail
@@ -138,6 +138,7 @@ jobs:
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrder.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageRenderer.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/BubbleContextPlanner.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageWindows.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguageProfiles.kt
@@ -161,6 +162,7 @@ jobs:
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrTextSanitizerTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrderTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt
+          app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/BubbleContextPlannerTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlannerTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlannerTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CaptionRegionTest.kt
@@ -176,13 +178,15 @@ jobs:
             app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate \
             | cut -c4- | sort > "$actual"
           diff -u "$expected" "$actual"
-          # Protect the original three-tier schedule; this patch must not rewrite batching.
-          grep -Fq 'private val TIER_CHARS = listOf(400, 700, 1_500)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
-          grep -Fq 'الدفعات: 400 حرف، ثم 700، ثم 1500' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt
-          grep -Fq 'const val MAX_CHARS = 1_500' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          # Guard the user's two-stage caps and geometry-based 100-character context rule.
+          grep -Fq 'private val TIER_CHARS = listOf(400, 700)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          grep -Fq 'الدفعات: 400 حرف، ثم 700 حرف' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt
+          grep -Fq 'const val MAX_CHARS = 700' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
           grep -Fq 'const val SLACK_CHARS = 0' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
-          grep -Fq 'flushPartial = true' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
-          grep -Fq 'batches.size > 1 || flushPartial' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt
+          grep -Fq 'const val MIN_CONTEXT_CHARS = 100' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/BubbleContextPlanner.kt
+          grep -Fq 'const val FALLBACK_CONTEXT_BUBBLES = 4' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/BubbleContextPlanner.kt
+          grep -Fq 'BubbleContextPlanner.nextContext(' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          grep -Fq 'bubbleSession(bitmap).detectDetailed(block.box)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           grep -Fq 'PageCompletion.isComplete' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           grep -Fq 'activeJob?.join()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLookahead.kt
           grep -Fq 'BubbleRegionDetector.Session(bitmap, maxOcrRegionPixels)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
