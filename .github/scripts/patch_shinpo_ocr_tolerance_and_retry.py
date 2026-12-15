@@ -191,7 +191,7 @@ value = add_before_final_brace(value, addition, "Add context-aware numeric looka
 write(path, value)
 
 # 6) Make retry requests durable and bind them to both chapter and page.
-path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationWindowState.kt"
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindowState.kt"
 value = read(path)
 value = once(value, "import kotlinx.coroutines.flow.MutableStateFlow",
               "import kotlinx.coroutines.flow.MutableStateFlow\nimport kotlinx.coroutines.flow.update",
