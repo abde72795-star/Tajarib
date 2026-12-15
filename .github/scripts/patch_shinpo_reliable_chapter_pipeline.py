@@ -236,7 +236,13 @@ new_next = '''                val next = request.next
                     var loaded = next.state is ReaderChapter.State.Loaded
                     for (attempt in 0 until CHAPTER_LOAD_ATTEMPTS) {
                         if (loaded) break
-                        runCatching { preload(next) }
+                        try {
+                            preload(next)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Throwable) {
+                            logcat(LogPriority.WARN, error) { "Could not preload the next chapter; retrying." }
+                        }
                         val state = withTimeoutOrNull(CHAPTER_LOAD_TIMEOUT_MS) {
                             next.stateFlow.first {
                                 it is ReaderChapter.State.Loaded || it is ReaderChapter.State.Error

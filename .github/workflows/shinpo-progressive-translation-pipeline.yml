@@ -217,6 +217,10 @@ jobs:
           grep -Fq 'PageOrder.selectedPage()?.let' app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
           ! grep -Fq 'requestRetry((currentPage - 1)' app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
           grep -Fq 'fun selectedPage()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrder.kt
+          ! grep -Fq 'pref_page_translation_retranslate' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindow.kt
+          ! grep -Fq 'إعادة فحص وترجمة الصفحة الحالية' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt
+          grep -Fq 'FAST_SECOND_LOOK_REGIONS = 3' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          grep -Fq 'FAST_UNCOVERED_REGIONS = 4' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           echo "Patch scope and progressive OCR/retry invariants verified."
 
       - name: Compile and test the source without creating an APK

@@ -551,16 +551,24 @@ for import_line in [
 value = once(value, retry_webtoon, replacement_webtoon, "Use durable retry queue in Webtoon holder")
 write(path, value)
 
-# 9) Keep the older settings-panel entry point compatible with the durable request API.
+# 9) Remove the old manual OCR/retranslate control from the translation settings popup.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindow.kt"
 value = read(path)
 value = once(
     value,
-    "PageOrder.selectedIndex()?.let { TranslationWindowState.requestRetry(it) }",
-    """PageOrder.selectedPage()?.let { (chapterId, pageIndex) ->
-                            TranslationWindowState.requestRetry(chapterId, pageIndex)
-                        }""",
-    "Pass chapter and page identity from legacy retry button",
+    "import eu.kanade.tachiyomi.ui.reader.translate.PageOrder\\n",
+    "",
+    "Remove the unused selected-page import after removing the popup retry control",
+)
+value = once(
+    value,
+    """                    GradientButton(stringResource(KMR.strings.pref_page_translation_retranslate)) {
+                        // KMK: only the page the reader is on, with the most accurate OCR; never the chapter.
+                        PageOrder.selectedIndex()?.let { TranslationWindowState.requestRetry(it) }
+                    }
+""",
+    "",
+    "Remove the manual OCR retry button from the settings popup",
 )
 write(path, value)
 
@@ -584,48 +592,7 @@ if retry_call_count != 2:
 value = value.replace(old_retry_call, new_retry_call)
 write(path, value)
 
-# 10) Add the retry control to the active popup UI (TranslationWindow delegates here).
-path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt"
-value = read(path)
-if "import eu.kanade.tachiyomi.ui.reader.translate.PageOrder" not in value:
-    value = once(value, "import eu.kanade.tachiyomi.ui.reader.translate.PageTranslationService",
-                 "import eu.kanade.tachiyomi.ui.reader.translate.PageOrder\nimport eu.kanade.tachiyomi.ui.reader.translate.PageTranslationService",
-                 "Import selected page identity")
-if "import eu.kanade.tachiyomi.ui.reader.translate.ui.TranslationWindowState" not in value:
-    value = once(value, "import eu.kanade.tachiyomi.ui.reader.translate.TranslationPreferences",
-                 "import eu.kanade.tachiyomi.ui.reader.translate.TranslationPreferences\nimport eu.kanade.tachiyomi.ui.reader.translate.ui.TranslationWindowState",
-                 "Import retry queue state")
-value = once(
-    value,
-    """        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                PopupChooser("من", lang(source), listOf(TranslationLanguages.AUTO to auto) + TranslationLanguages.display) { prefs.sourceLanguage().set(it) }
-            }""",
-    """        val retrying by TranslationWindowState.retrying.collectAsState()
-        val retryCompleted by TranslationWindowState.retryCompleted.collectAsState()
-        PopupButton(
-            when {
-                retrying -> "جاري إعادة OCR والترجمة..."
-                retryCompleted -> "اكتملت إعادة الترجمة"
-                else -> "إعادة فحص وترجمة الصفحة الحالية"
-            },
-        ) {
-            PageOrder.selectedPage()?.let { (chapterId, pageIndex) ->
-                TranslationWindowState.requestRetry(chapterId, pageIndex)
-            }
-        }
-        Text(
-            "يعيد قراءة الصفحة الحالية بالمستوى الدقيق ويتجاوز كاش نتيجة الصفحة؛ يمكن الضغط مرة أخرى لطلب إعادة جديدة.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 10.sp,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                PopupChooser("من", lang(source), listOf(TranslationLanguages.AUTO to auto) + TranslationLanguages.display) { prefs.sourceLanguage().set(it) }
-            }""",
-    "Add a working retry button to the active popup",
-)
-write(path, value)
+# 10) No popup retry control is added: OCR recovery is automatic and depends on the selected reading mode.
 
 # 11) Regression tests for short text, thresholds, numeric ambiguity and selected-page identity.
 path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/DetectionThresholdTest.kt"

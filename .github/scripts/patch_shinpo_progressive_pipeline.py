@@ -489,6 +489,13 @@ class BubbleContextPlannerTest {
         result?.indices shouldBe listOf(0, 1, 2)
         result?.characterCount shouldBe 250
     }
+    @Test fun twoNearbySmallBubblesJoinAnEightyCharacterBubble() {
+        val result = BubbleContextPlanner.nextContext(
+            listOf(bubble(0, 10, y = 0), bubble(1, 20, y = 50), bubble(2, 80, y = 100)), 0,
+        )
+        result?.indices shouldBe listOf(0, 1, 2)
+        result?.characterCount shouldBe 110
+    }
 
     @Test fun fourNearbySmallBubblesCanUseTheFallbackContext() {
         val result = BubbleContextPlanner.nextContext(
