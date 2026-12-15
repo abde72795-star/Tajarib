@@ -797,6 +797,146 @@ ui_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/Translat
 ui = read(ui_path)
 ui = once(ui, "الدفعات: 400 حرف، ثم 700، ثم 1500", "الدفعات: 400 حرف، ثم 700، ثم 700", "Align the visible batch limits")
 write(ui_path, ui)
+
+# 4c) Keep the detector core JVM-pure so its flood-fill geometry can be unit-tested.
+renderer = read(renderer_path)
+start = renderer.index("internal object BubbleRegionDetector {")
+end = renderer.index("\n\n/** Scanline contour extraction", start)
+detector = renderer[start:end]
+detector = once(
+    detector,
+    "internal object BubbleRegionDetector {",
+    """internal object BubbleRegionDetector {
+    internal data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        fun width(): Int = right - left
+        fun height(): Int = bottom - top
+        val isEmpty: Boolean get() = right <= left || bottom <= top
+        fun contains(l: Int, t: Int, r: Int, b: Int): Boolean =
+            left <= l && top <= t && right >= r && bottom >= b
+    }""",
+    "Add JVM-safe integer geometry",
+)
+detector = detector.replace("val bounds: Rect,", "val bounds: Bounds,")
+detector = detector.replace("val inscribed: Rect,", "val inscribed: Bounds,")
+detector = once(
+    detector,
+    "fun detect(textBox: Rect): Rect = detectDetailed(textBox).inscribed",
+    """fun detect(textBox: Rect): Rect {
+            val inner = detectDetailed(textBox).inscribed
+            return Rect(inner.left, inner.top, inner.right, inner.bottom)
+        }""",
+    "Convert JVM-safe inner geometry back to Android Rect only at runtime boundary",
+)
+detector = once(
+    detector,
+    "private fun toThumbnail(box: Rect): Rect = Rect(",
+    "private fun toThumbnail(box: Rect): Bounds = Bounds(",
+    "Use pure integer coordinates for thumbnail geometry",
+)
+detector = detector.replace(
+    "internal fun detectPixels(pixels: IntArray, width: Int, height: Int, textBox: Rect): Detection =",
+    "internal fun detectPixels(pixels: IntArray, width: Int, height: Int, textBox: Bounds): Detection =",
+)
+detector = detector.replace("private val ownerBounds = HashMap<Int, Pair<Rect, Rect>>()",
+                            "private val ownerBounds = HashMap<Int, Pair<Bounds, Bounds>>()")
+detector = detector.replace("fun detect(input: Rect): Detection", "fun detect(input: Bounds): Detection")
+detector = once(
+    detector,
+    "val box = Rect(\n                input.left.coerceIn(0, width),",
+    "val box = Bounds(\n                input.left.coerceIn(0, width),",
+    "Use JVM-safe bounds in flood fill",
+)
+detector = detector.replace(
+    "return Detection(toOriginal(owned.first), toOriginal(owned.second), null, 1f, 1f, reusedOwner = true)",
+    "return Detection(owned.first, owned.second, null, 1f, 1f, reusedOwner = true)",
+)
+detector = detector.replace(
+    "val background = Color.rgb(\n                dominant.value.red / dominant.value.count,\n                dominant.value.green / dominant.value.count,\n                dominant.value.blue / dominant.value.count,\n            )",
+    "val background = (0xFF shl 24) or\n                ((dominant.value.red / dominant.value.count) shl 16) or\n                ((dominant.value.green / dominant.value.count) shl 8) or\n                (dominant.value.blue / dominant.value.count)",
+)
+detector = detector.replace("val region = Rect(left, top, right, bottom)", "val region = Bounds(left, top, right, bottom)")
+detector = detector.replace("val inner = Rect(\n                left + innerLocal.left,", "val inner = Bounds(\n                left + innerLocal.left,")
+detector = detector.replace("private fun toOriginal(rect: Rect): Rect = Rect(", "private fun toOriginal(rect: Bounds): Bounds = Bounds(")
+detector = detector.replace("Detection(\n                Rect(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),\n                Rect(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),",
+                            "Detection(\n                Bounds(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),\n                Bounds(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),")
+detector = detector.replace("private fun largestInscribedRectangle(mask: ByteArray, width: Int, height: Int): Rect {",
+                            "private fun largestInscribedRectangle(mask: ByteArray, width: Int, height: Int): Bounds {")
+detector = detector.replace("var best = Rect()", "var best = Bounds(0, 0, 0, 0)")
+renderer = renderer[:start] + detector + renderer[end:]
+write(renderer_path, renderer)
+
+# No-text pages cached after an exhaustive/accurate pass should not be retried on every visit.
+service = read(service_path)
+service = once(
+    service,
+    """        if (!forceRetranslate && manual.isEmpty() && noTextPages.contains(blocksKey)) {
+            scan?.onRecognised?.invoke(false)
+            return null
+        }""",
+    """        if (!forceRetranslate && manual.isEmpty() && noTextPages.contains(blocksKey)) {
+            scan?.onRecognised?.invoke(false)
+            cache.put(pageKey, bytes)
+            readyPages[readyKey] = pageKey
+            if (publishStatus) _status.value = Status.Done(cached = false)
+            return bytes
+        }""",
+    "Return cached no-text pages as completed original images",
+)
+write(service_path, service)
+
+# Replace assumptions from the earlier 400/700/1500 and 400-character progressive threshold tests.
+progressive_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt"
+progressive_tests = read(progressive_test_path)
+progressive_tests = once(
+    progressive_tests,
+    """    @Test
+    fun firstPartialBatchIsDispatchedAfterItsQuietWindow() {
+        ProgressiveReading.readyCount(listOf(text(150), text(200)), 0) shouldBe 0
+        ProgressiveReading.readyCount(listOf(text(150), text(200)), 0, flushPartial = true) shouldBe 2
+        ProgressiveReading.readyCount(listOf(text(150), text(260)), 0) shouldBe 1
+    }""",
+    """    @Test
+    fun firstPartialBatchUsesTheStrictOneHundredCharacterFloor() {
+        ProgressiveReading.readyCount(listOf(text(99)), 0) shouldBe 0
+        ProgressiveReading.readyCount(listOf(text(100)), 0) shouldBe 1
+        ProgressiveReading.readyCount(listOf(text(150), text(260)), 0) shouldBe 1
+    }""",
+    "Test strict 100-character first dispatch",
+)
+progressive_tests = once(
+    progressive_tests,
+    "ProgressiveReading.readyCount(listOf(text(500)), 1) shouldBe 0",
+    "ProgressiveReading.readyCount(listOf(text(500)), 1) shouldBe 1",
+    "Test the same early floor in later batches",
+)
+write(progressive_test_path, progressive_tests)
+
+planner_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlannerTest.kt"
+planner_tests = read(planner_test_path)
+planner_tests = once(
+    planner_tests,
+    "listOf(400, 700, 1500, 1500, 1500, 400)",
+    "listOf(400, 700, 700, 700, 700, 700, 700, 700, 700)",
+    "Test the 400/700/700 batch ceiling",
+)
+planner_tests = once(
+    planner_tests,
+    "listOf(700, 1500)",
+    "listOf(700, 700, 700, 100)",
+    "Test later language runs stay capped at 700",
+)
+write(planner_test_path, planner_tests)
+
+caption_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CaptionRegionTest.kt"
+caption_tests = read(caption_test_path)
+caption_tests = once(
+    caption_tests,
+    "android.graphics.Rect(80, 90, 120, 110)",
+    "BubbleRegionDetector.Bounds(80, 90, 120, 110)",
+    "Use JVM-safe bounds in the th3 unit test",
+)
+write(caption_test_path, caption_tests)
+
 # 5) Focused regression tests for the independent page-completion gate, strict batch floor,
 #    and accepted bubble detector. Existing OCR and rendering tests remain intact.
 progressive_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt"
