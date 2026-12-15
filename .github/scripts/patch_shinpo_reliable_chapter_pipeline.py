@@ -841,6 +841,10 @@ detector = detector.replace(
     "private val ownerBounds = HashMap<Int, Pair<Rect, Rect>>()",
     "private val ownerBounds = HashMap<Int, Pair<Bounds, Bounds>>()",
 )
+detector = detector.replace(
+    "ownerBounds[ownerId] = Rect(region) to Rect(inner)",
+    "ownerBounds[ownerId] = region to inner",
+)
 detector = detector.replace("fun detect(input: Rect): Detection", "fun detect(input: Bounds): Detection")
 detector = once(
     detector,
@@ -935,16 +939,6 @@ planner_tests = once(
 )
 write(planner_test_path, planner_tests)
 
-caption_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CaptionRegionTest.kt"
-caption_tests = read(caption_test_path)
-caption_tests = once(
-    caption_tests,
-    "android.graphics.Rect(80, 90, 120, 110)",
-    "BubbleRegionDetector.Bounds(80, 90, 120, 110)",
-    "Use JVM-safe bounds in the th3 unit test",
-)
-write(caption_test_path, caption_tests)
-
 # 5) Focused regression tests for the independent page-completion gate, strict batch floor,
 #    and accepted bubble detector. Existing OCR and rendering tests remain intact.
 progressive_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt"
@@ -993,7 +987,7 @@ bubble_test = r'''
             pixels,
             width,
             height,
-            android.graphics.Rect(80, 90, 120, 110),
+            BubbleRegionDetector.Bounds(80, 90, 120, 110),
         )
 
         result.rejection shouldBe null
