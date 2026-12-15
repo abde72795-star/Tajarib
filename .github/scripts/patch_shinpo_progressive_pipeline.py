@@ -997,12 +997,11 @@ old_first_test = (
     "    }"
 )
 new_first_test = '''    @Test
-    fun firstPartialBatchIsDispatchedAfterItsQuietWindow() {
+    fun characterOnlyReadinessDoesNotOverrideTheBubbleContextMinimum() {
         ProgressiveReading.readyCount(listOf(text(150), text(200)), 0) shouldBe 0
-        ProgressiveReading.readyCount(listOf(text(150), text(200)), 0, flushPartial = true) shouldBe 2
         ProgressiveReading.readyCount(listOf(text(150), text(260)), 0) shouldBe 1
     }'''
-progressive_tests = replace_once(progressive_tests, old_first_test, new_first_test, "Test partial first-batch dispatch")
+progressive_tests = replace_once(progressive_tests, old_first_test, new_first_test, "Keep the non-streaming readiness regression")
 progressive_tests = replace_once(
     progressive_tests,
     "ProgressiveReading.readyCount(listOf(text(500), text(210)), 1) shouldBe 2",
