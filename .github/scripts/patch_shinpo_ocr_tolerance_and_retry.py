@@ -241,6 +241,21 @@ value = once(
 )
 write(path, value)
 
+# 5c) Keep the merge regression below the newly calibrated 0.40 supplemental-add floor.
+# A 0.40 PP-OCR line is now intentionally eligible; 0.39 must remain rejected.
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt"
+value = read(path)
+# No-op guard: the failing fixture belongs to AscentAutoOcrEngineTest, not CloserLookTest.
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngineTest.kt"
+value = read(path)
+value = once(
+    value,
+    'line("weak", 0.4f, Rect(0, 500, 100, 520))',
+    'line("weak", 0.39f, Rect(0, 500, 100, 520))',
+    "Keep the weak-line merge fixture below the lowered 0.40 add threshold",
+)
+write(path, value)
+
 # 5a) Split densely stacked detector rows at a slightly stronger horizontal valley.
 # This prevents one CTC crop from containing two tightly spaced dialogue lines.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMath.kt"
