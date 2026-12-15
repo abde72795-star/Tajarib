@@ -120,6 +120,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          set -x
           git diff --check
           expected="$RUNNER_TEMP/expected-source-files.txt"
           actual="$RUNNER_TEMP/actual-source-files.txt"
