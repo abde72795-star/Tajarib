@@ -79,9 +79,9 @@ value = once(
     value,
     "        if (text.isBlank()) return false\n        var previous = ' '",
     """        if (text.isBlank()) return false
-        // A one- or two-digit quick decode may actually be I/S, O/D or a short word.
-        // Force the larger recogniser to examine it before accepting the numeric reading.
-        if (text.length <= 2 && text.all(Char::isDigit)) return false
+        // Short numeric-only decodes can be letter confusions (TO -> 10, IS -> 15).
+        // Force the larger recogniser to inspect the original crop; never rewrite digits to letters.
+        if (text.length in 1..2 && text.all(Char::isDigit)) return false
         var previous = ' '""",
     "Force a full pass for ambiguous very-short numeric decodes",
 )
@@ -138,57 +138,8 @@ value = once(
 )
 write(path, value)
 
-# 5) Correct IS -> 15 only when nearby English syntax strongly supports the verb.
-path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/LatinOcrFixer.kt"
-value = read(path)
-value = once(value, "        return fixWith(text, dictionary)",
-              "        return repairContextualDigits(fixWith(text, dictionary), dictionary)",
-              "Apply context-aware numeric lookalike repair after ordinary word repair")
-addition = r'''
-    private val CONTEXT_TOKEN = Regex("[A-Za-z]+|[0-9]+")
-    private val IS_COMPLEMENTS = setOf(
-        "not", "a", "an", "the", "here", "there", "behind", "coming", "going",
-        "ready", "gone", "alive", "dead", "fine", "okay", "back", "inside",
-        "outside", "your", "my", "his", "her", "their", "this", "that",
-        "what", "who", "where", "why", "how",
-    )
-    private val NUMERIC_FOLLOWING = setOf(
-        "year", "years", "old", "percent", "percentage", "dollar", "dollars",
-        "euro", "euros", "page", "pages", "chapter", "chapters", "minute",
-        "minutes", "hour", "hours", "day", "days", "month", "months",
-        "people", "points", "meters", "cm", "kg", "lbs",
-    )
-    private val NUMERIC_PRECEDING = setOf(
-        "page", "pages", "chapter", "chapters", "level", "age", "number",
-        "no", "at", "around", "about", "approximately", "was", "were",
-        "am", "are", "is",
-    )
-
-    /** Repairs the common I/S -> 1/5 pair only when both neighboring words support "is". */
-    internal fun repairContextualDigits(text: String, dictionary: Set<String>): String {
-        if (dictionary.isEmpty()) return text
-        val tokens = CONTEXT_TOKEN.findAll(text).toList()
-        val replacements = ArrayList<Pair<IntRange, String>>()
-        for (index in tokens.indices) {
-            val token = tokens[index]
-            if (token.value != "15") continue
-            val before = tokens.getOrNull(index - 1)?.value?.lowercase() ?: continue
-            val after = tokens.getOrNull(index + 1)?.value?.lowercase() ?: continue
-            if (!before.all(Char::isLetter) || !after.all(Char::isLetter)) continue
-            if (before !in dictionary || after !in IS_COMPLEMENTS) continue
-            if (before in NUMERIC_PRECEDING || after in NUMERIC_FOLLOWING) continue
-            replacements += token.range to "IS"
-        }
-        if (replacements.isEmpty()) return text
-        val result = StringBuilder(text)
-        replacements.asReversed().forEach { (range, replacement) ->
-            result.replace(range.first, range.last + 1, replacement)
-        }
-        return result.toString()
-    }
-'''
-value = add_before_final_brace(value, addition, "Add context-aware numeric lookalike repair")
-write(path, value)
+# Do not rewrite numeric OCR output into letters from language context.
+# Ambiguous short numeric quick-pass results are retried by the larger recogniser below.
 
 # 5a) Split densely stacked detector rows at a slightly stronger horizontal valley.
 # This prevents one CTC crop from containing two tightly spaced dialogue lines.
@@ -220,20 +171,20 @@ value = once(
 )
 value = once(
     value,
-    """text = ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
-                confidence = ordered.mapNotNull { it.confidence }.minOrNull(),""",
-    """text = ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
-                confidence = aggregateTextConfidence(ordered.map { it.text to it.confidence }),""",
+    '''text = ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
+                confidence = ordered.mapNotNull { it.confidence }.minOrNull(),''',
+    '''text = ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
+                confidence = aggregateTextConfidence(ordered.map { it.text to it.confidence }),''',
     "Use weighted confidence for merged vertical columns",
 )
 value = once(
     value,
-    """ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
+    '''ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
                 verticalSource = true,
-                confidence = ordered.mapNotNull { it.confidence }.minOrNull(),""",
-    """ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
+                confidence = ordered.mapNotNull { it.confidence }.minOrNull(),''',
+    '''ordered.joinToString(separator = "") { it.text.replace("\\n", "").trim() },
                 verticalSource = true,
-                confidence = aggregateConfidence(ordered),""",
+                confidence = aggregateConfidence(ordered),''',
     "Use weighted confidence for vertical line fragments",
 )
 helper = """    /** A speech block uses all recognised lines; a tiny weak line cannot veto the whole bubble. */
@@ -558,6 +509,7 @@ value = once(value, "PaddleOcrMath.detectionBoxScoreFloor(2) shouldBe 0.4f",
               "Update accurate detector component floor test")
 value = add_before_final_brace(value, """    @Test
     fun shortNumericQuickResultsAreSentToTheLargerRecognizer() {
+        PaddleOcrMath.isCleanQuickText("10") shouldBe false
         PaddleOcrMath.isCleanQuickText("15") shouldBe false
         PaddleOcrMath.isCleanQuickText("2026") shouldBe true
         PaddleOcrMath.isCleanQuickText("IS") shouldBe true
@@ -597,23 +549,6 @@ value = add_before_final_brace(value, """    @Test
         ) shouldBe true
     }
 """, "Add small/short OCR acceptance regressions")
-write(path, value)
-
-path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/LatinOcrFixerTest.kt"
-value = read(path)
-value = add_before_final_brace(value, """    @Test
-    fun repairsISReadAs15OnlyWhenSurroundingEnglishContextSupportsIt() {
-        LatinOcrFixer.repairContextualDigits(
-            "WHO 15 BEHIND", setOf("who", "behind"),
-        ) shouldBe "WHO IS BEHIND"
-        LatinOcrFixer.repairContextualDigits(
-            "I AM 15 YEARS OLD", setOf("i", "am", "years", "old"),
-        ) shouldBe "I AM 15 YEARS OLD"
-        LatinOcrFixer.repairContextualDigits(
-            "PAGE 15", setOf("page"),
-        ) shouldBe "PAGE 15"
-    }
-""", "Add contextual I/S digit-confusion regressions")
 write(path, value)
 
 path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrderTest.kt"
