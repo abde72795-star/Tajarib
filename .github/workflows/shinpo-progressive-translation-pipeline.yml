@@ -125,6 +125,7 @@ jobs:
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageWindows.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguageProfiles.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLanguageGate.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlanner.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/SelectionOverlay.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
@@ -138,6 +139,7 @@ jobs:
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessorTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguageProfilesTest.kt
+          app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLanguageGateTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMathTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrTextSanitizerTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrderTest.kt
