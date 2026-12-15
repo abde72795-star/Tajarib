@@ -190,6 +190,18 @@ addition = r'''
 value = add_before_final_brace(value, addition, "Add context-aware numeric lookalike repair")
 write(path, value)
 
+# 5a) Split densely stacked detector rows at a slightly stronger horizontal valley.
+# This prevents one CTC crop from containing two tightly spaced dialogue lines.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMath.kt"
+value = read(path)
+value = once(
+    value,
+    "private const val SPLIT_VALLEY_SHARE = 0.06f",
+    "private const val SPLIT_VALLEY_SHARE = 0.10f",
+    "Separate tightly stacked dialogue lines inside dense detector components",
+)
+write(path, value)
+
 # 5b) Aggregate confidence across the lines of one bubble. The weakest short line
 # must not veto a much longer, clearly recognised sentence.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMath.kt"
