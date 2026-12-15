@@ -968,6 +968,323 @@ planner_tests = once(
 )
 write(planner_test_path, planner_tests)
 
+
+# 4d) Give Fast mode a small automatic second look, and prevent lookahead from
+#     advancing past any page for which the translation service did not return completion.
+renderer = read(renderer_path)
+renderer = once(
+    renderer,
+    "class Session(bitmap: Bitmap) {",
+    "class Session(bitmap: Bitmap, maxPixels: Long) {",
+    "Use the device-adaptive Ascent memory budget for th3 workspaces",
+)
+renderer = once(
+    renderer,
+    "sqrt(pixelCount.toDouble() / MAX_THUMBNAIL_PIXELS)",
+    "sqrt(pixelCount.toDouble() / maxPixels.coerceAtLeast(1L).toDouble())",
+    "Scale th3 thumbnails to the 700k/2M Ascent memory budget",
+)
+renderer = once(
+    renderer,
+    "    private const val MAX_THUMBNAIL_PIXELS = 1_500_000.0\n",
+    "",
+    "Remove the fixed th3 thumbnail limit",
+)
+write(renderer_path, renderer)
+
+service = read(service_path)
+service = once(
+    service,
+    "bubbleSessions.getOrPut(bitmap) { BubbleRegionDetector.Session(bitmap) }",
+    "bubbleSessions.getOrPut(bitmap) { BubbleRegionDetector.Session(bitmap, maxOcrRegionPixels) }",
+    "Apply the existing RAM-aware OCR memory policy to th3",
+)
+service = once(
+    service,
+    "suspend fun pretranslate(bytes: ByteArray, seriesId: Long?, scan: Scan, priority: () -> Int) {",
+    "suspend fun pretranslate(bytes: ByteArray, seriesId: Long?, scan: Scan, priority: () -> Int): Boolean {",
+    "Return actual pretranslation completion to the chapter worker",
+)
+service = once(
+    service,
+    """        if (!preferences.enabled().get() || bytes.isEmpty()) return
+        _lookaheadInProgress.update { it + 1 }
+        try {
+            // Diagnostics never stop reading ahead; each report is kept until that page is reached.
+            val result = translateBytes(bytes, publishStatus = false, seriesId = seriesId, priority = priority, scan = scan)
+            if (result != null) scan.onRecognised(true)
+        } finally {
+            _lookaheadInProgress.update { (it - 1).coerceAtLeast(0) }
+        }""",
+    """        if (!preferences.enabled().get() || bytes.isEmpty()) return false
+        _lookaheadInProgress.update { it + 1 }
+        var completed = false
+        try {
+            // A partial or failed page is not a finished lookahead target.
+            val result = translateBytes(bytes, publishStatus = false, seriesId = seriesId, priority = priority, scan = scan)
+            completed = result != null
+            if (completed) scan.onRecognised(true)
+        } finally {
+            _lookaheadInProgress.update { (it - 1).coerceAtLeast(0) }
+        }
+        return completed""",
+    "Expose page-level completion instead of treating any OCR callback as chapter progress",
+)
+service = once(
+    service,
+    "        val metrics = PageMetrics(SystemClock::elapsedRealtime) // KMK",
+    """        val metrics = PageMetrics(SystemClock::elapsedRealtime) // KMK
+        var fastRecoveryFinished = true""",
+    "Track bounded Fast recovery as a required OCR completion stage",
+)
+service = once(
+    service,
+    "                    val recognisedLines = coroutineScope {",
+    """                    val fastSelectiveRecovery = readLevel == OCR_LEVEL_FAST &&
+                        !quickPage && readEngine !== ascentAutoOcr
+                    if (fastSelectiveRecovery) fastRecoveryFinished = false
+                    val recognisedLines = coroutineScope {""",
+    "Enable a limited second look in Fast mode without changing quick scout passes",
+)
+old_closer = """                            val closerEngine = accurateRetranslate || readEngine === mlKitOcr || readEngine === ascentAutoOcr ||
+                                (readLevel >= OCR_LEVEL_ACCURATE && (readEngine === paddleOcr || readEngine === paddleMangaOcr))
+                            if (readLevel >= 1 && preferences.ocrCloserLook().get() && closerEngine) {
+                                val closer = CloserLook(
+                                    primaryId = readEngine.id,
+                                    secondary = if (OcrLanguageProfiles.prefersManga(ocrLanguage, lines) && readEngine !== paddleMangaOcr) {
+                                        paddleMangaOcr
+                                    } else {
+                                        paddleSmallOcr
+                                    },
+                                    language = ocrLanguage,
+                                    maxPixels = maxOcrRegionPixels,
+                                )
+                                lines = closer.refine(bitmap, lines, yieldGate)
+                                closerLookReport = closer.entries.map { it.asReportLine() }
+                            }"""
+constCloser = old_closer;
+const new_closer = """                            val closerEngine = accurateRetranslate || readEngine === mlKitOcr || readEngine === ascentAutoOcr ||
+                                (readLevel >= OCR_LEVEL_ACCURATE && (readEngine === paddleOcr || readEngine === paddleMangaOcr))
+                            val runFastSelectiveLook = fastSelectiveRecovery && readEngine !== ascentAutoOcr
+                            if ((readLevel >= 1 && preferences.ocrCloserLook().get() && closerEngine) || runFastSelectiveLook) {
+                                val closer = CloserLook(
+                                    primaryId = readEngine.id,
+                                    secondary = if (OcrLanguageProfiles.prefersManga(ocrLanguage, lines) && readEngine !== paddleMangaOcr) {
+                                        paddleMangaOcr
+                                    } else {
+                                        paddleSmallOcr
+                                    },
+                                    language = ocrLanguage,
+                                    maxPixels = maxOcrRegionPixels,
+                                    maxRegions = if (runFastSelectiveLook) FAST_SECOND_LOOK_REGIONS else 12,
+                                )
+                                lines = closer.refine(bitmap, lines, yieldGate)
+                                closerLookReport = closer.entries.map { it.asReportLine() }
+                            }
+                            if (fastSelectiveRecovery) {
+                                // Fast mode checks only a few detector regions that the first engine did not cover.
+                                // A null result means the detector/model failed and the page must remain recoverable.
+                                val fastRecoveryEngine = (readEngine as? PaddleOcrEngine) ?: paddleTinyDetectorOcr
+                                val missed = fastRecoveryEngine.recogniseUncovered(
+                                    bitmap, ocrLanguage, lines, FAST_UNCOVERED_REGIONS,
+                                )
+                                if (missed != null) {
+                                    lines = PaddleOcrMath.orderBlocks(lines + missed)
+                                    fastRecoveryFinished = true
+                                }
+                            }"""
+service = once(service, old_closer, new_closer, "Add bounded Fast OCR second-look and uncovered-region recovery")
+service = once(
+    service,
+    "ocrFinished = true,",
+    "ocrFinished = fastRecoveryFinished,",
+    "Require successful Fast recovery before completing a page",
+)
+service = once(
+    service,
+    "    private const val OCR_LEVEL_FAST = 0 // KMK",
+    """    private const val OCR_LEVEL_FAST = 0 // KMK
+    private const val FAST_SECOND_LOOK_REGIONS = 3
+    private const val FAST_UNCOVERED_REGIONS = 4""",
+    "Keep Fast recovery tightly bounded",
+)
+write(service_path, service)
+
+# A Closer Look page budget is a total cap across both rounds, not a fresh allowance per round.
+closer_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt"
+closer = read(closer_path)
+closer = once(
+    closer,
+    "            }.take(maxRegions)",
+    "            }.take((maxRegions - readNow).coerceAtLeast(0))",
+    "Enforce the total bounded crop count across both Closer Look rounds",
+)
+write(closer_path, closer)
+
+# Keep the public UncoveredOcrEngine override unchanged; expose a bounded overload for Fast mode.
+paddle_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrEngine.kt"
+paddle = read(paddle_path)
+paddle = once(
+    paddle,
+    """    override suspend fun recogniseUncovered(
+        bitmap: Bitmap,
+        sourceLanguage: String,
+        alreadyRead: List<TextBlock>,
+    ): List<TextBlock>? = try {""",
+    """    override suspend fun recogniseUncovered(
+        bitmap: Bitmap,
+        sourceLanguage: String,
+        alreadyRead: List<TextBlock>,
+    ): List<TextBlock>? = recogniseUncovered(bitmap, sourceLanguage, alreadyRead, MAX_LINES)
+
+    /** A caller may cap the number of missed regions without changing detector coverage logic. */
+    internal suspend fun recogniseUncovered(
+        bitmap: Bitmap,
+        sourceLanguage: String,
+        alreadyRead: List<TextBlock>,
+        maxRegions: Int,
+    ): List<TextBlock>? = try {""",
+    "Add a bounded missed-region OCR overload",
+)
+paddle = once(
+    paddle,
+    ".filterNot { isCoveredByExisting(it, alreadyRead) }\n                        .take(MAX_LINES)",
+    ".filterNot { isCoveredByExisting(it, alreadyRead) }\n                        .take(maxRegions.coerceIn(1, MAX_LINES))",
+    "Apply the per-call missed-region limit",
+)
+write(paddle_path, paddle)
+
+# Make the reader's chapter worker stop in order if a pretranslated page is incomplete.
+lookahead_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLookahead.kt"
+lookahead = read(lookahead_path)
+lookahead = once(
+    lookahead,
+    "private class Outcome(val found: Boolean?, val blank: Boolean)",
+    "private class Outcome(val found: Boolean?, val blank: Boolean, val completed: Boolean)",
+    "Carry translation completion independently from OCR text detection",
+)
+lookahead = once(
+    lookahead,
+    """                    if (quick && !first.blank && first.found != true && key !in readStrongly) {
+                        val accurate = read(target, ACCURATE_LEVEL, final = true, quick = false)
+                        if (accurate.found != null) readStrongly.add(key)
+                    } else if (!quick && first.found != null) {
+                        readStrongly.add(key)
+                    }""",
+    """                    if (LookaheadPagePolicy.shouldRetryAccurately(
+                            quick, first.completed, first.blank, first.found, key in readStrongly,
+                        )
+                    ) {
+                        val accurate = read(target, ACCURATE_LEVEL, final = true, quick = false)
+                        if (accurate.completed) {
+                            readStrongly.add(key)
+                        } else {
+                            logcat(LogPriority.WARN) { "Lookahead stopped at incomplete page \${target.index}; later pages remain queued for a future resume." }
+                            producer.cancel()
+                            break
+                        }
+                    } else if (!first.completed) {
+                        logcat(LogPriority.WARN) { "Lookahead stopped at incomplete page \${target.index}; later pages remain queued for a future resume." }
+                        producer.cancel()
+                        break
+                    } else if (!quick && first.found != null) {
+                        readStrongly.add(key)
+                    }""",
+    "Never advance the chapter cursor past a page the translation service did not complete",
+)
+lookahead = once(
+    lookahead,
+    "val bytes = target.page.stream?.invoke()?.use { it.readBytes() } ?: return Outcome(null, false)",
+    "val bytes = target.page.stream?.invoke()?.use { it.readBytes() } ?: return Outcome(null, false, false)",
+    "Treat a missing page stream as incomplete",
+)
+lookahead = once(
+    lookahead,
+    """            PageTranslationService.pretranslate(
+                bytes,
+                target.chapter.chapter.manga_id,
+                scan,
+            ) { PageOrder.rank(target.chapter.chapter.id, target.index) }
+            // pretranslate reports OCR/translation errors as a null result; do not leave the window worker waiting.
+            if (!found.isCompleted) found.complete(false)
+            return Outcome(found.await(), blank.get())""",
+    """            val completed = PageTranslationService.pretranslate(
+                bytes,
+                target.chapter.chapter.manga_id,
+                scan,
+            ) { PageOrder.rank(target.chapter.chapter.id, target.index) }
+            // The Boolean result is authoritative; an OCR callback alone does not certify the page.
+            if (!found.isCompleted) found.complete(completed)
+            return Outcome(found.await(), blank.get(), completed)""",
+    "Use the service completion result in the chapter worker",
+)
+lookahead = once(
+    lookahead,
+    "return Outcome(null, blank.get())",
+    "return Outcome(null, blank.get(), false)",
+    "Treat exceptions as incomplete pages",
+)
+write(lookahead_path, lookahead)
+
+# Pure policy helper and regressions: quick misses retry accurately; every incomplete final
+# page blocks the ordered lookahead from proceeding to later pages or the next chapter.
+progressive_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt"
+progressive = read(progressive_path)
+if "internal object LookaheadPagePolicy" not in progressive:
+    progressive += r'''
+
+/** Page-boundary policy for the serial chapter lookahead worker. */
+internal object LookaheadPagePolicy {
+    fun shouldRetryAccurately(
+        quick: Boolean,
+        completed: Boolean,
+        blank: Boolean,
+        found: Boolean?,
+        alreadyStrong: Boolean,
+    ): Boolean = quick && !alreadyStrong && (!completed || (!blank && found != true))
+}
+'''
+write(progressive_path, progressive)
+
+test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt"
+tests = read(test_path)
+policyTests = r'''
+    @Test
+    fun lookaheadRetriesAnIncompleteScoutAndNeverTreatsItAsACompletedPage() {
+        LookaheadPagePolicy.shouldRetryAccurately(true, false, false, false, false) shouldBe true
+        LookaheadPagePolicy.shouldRetryAccurately(true, true, false, false, false) shouldBe true
+        LookaheadPagePolicy.shouldRetryAccurately(true, true, true, false, false) shouldBe false
+        LookaheadPagePolicy.shouldRetryAccurately(false, false, false, false, false) shouldBe false
+        LookaheadPagePolicy.shouldRetryAccurately(true, false, false, false, true) shouldBe false
+    }
+'''
+if "lookaheadRetriesAnIncompleteScoutAndNeverTreatsItAsACompletedPage" not in tests:
+    last = tests.rfind("}")
+    if last < 0:
+        raise SystemExit("ProgressiveReadingTest: closing brace not found")
+    tests = tests[:last] + policyTests + tests[last:]
+write(test_path, tests)
+
+closerTestPath = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt"
+closerTests = read(closerTestPath)
+constTests = r'''
+    @Test
+    fun fastSecondLookIncludesLowConfidenceShortLatinDialogueButNotConfidentWords() {
+        UncertainTextDetector.reasons(line("yes", 0.40f), "en").isNotEmpty() shouldBe true
+        UncertainTextDetector.reasons(line("boss", 0.50f), "en").isNotEmpty() shouldBe true
+        UncertainTextDetector.reasons(line("I", 0.40f), "en").isNotEmpty() shouldBe true
+        UncertainTextDetector.reasons(line("yes", 0.90f), "en").shouldBeEmpty()
+    }
+'''
+if "fastSecondLookIncludesLowConfidenceShortLatinDialogueButNotConfidentWords" not in closerTests:
+    last = closerTests.rfind("}")
+    if last < 0:
+        raise SystemExit("CloserLookTest: closing brace not found")
+    closerTests = closerTests[:last] + constTests + closerTests[last:]
+write(closerTestPath, closerTests)
+
+print("Added bounded Fast-mode recovery, adaptive th3 memory sizing, and strict page-completion gating for chapter lookahead.")
+
 # 5) Focused regression tests for the independent page-completion gate, strict batch floor,
 #    and accepted bubble detector. Existing OCR and rendering tests remain intact.
 progressive_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt"
