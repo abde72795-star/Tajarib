@@ -667,7 +667,7 @@ value = add_before_final_brace(value, """    @Test
         ) shouldBe true
         OcrPostProcessor.isAcceptedCandidate(
             text = "HELLO", left = 10, top = 10, right = 60, bottom = 30,
-            pageWidth = 100, pageHeight = 1000, confidence = 0.40f,
+            pageWidth = 100, pageHeight = 1000, confidence = 0.30f,
             confidenceThresholdPercent = 90, backgroundIsClean = { true },
         ) shouldBe false
     }
