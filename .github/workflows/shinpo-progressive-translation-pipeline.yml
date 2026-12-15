@@ -119,6 +119,7 @@ jobs:
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/DetectionThresholdTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/LatinOcrFixerTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessorTest.kt
+          app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMathTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrTextSanitizerTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrderTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt
