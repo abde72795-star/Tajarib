@@ -12,6 +12,7 @@ on:
       - ".github/scripts/patch_shinpo_progressive_pipeline.py"
       - ".github/scripts/patch_shinpo_ocr_tolerance_and_retry.py"
       - ".github/scripts/patch_shinpo_reader_wake_and_visible_retry.py"
+      - ".github/scripts/patch_shinpo_reliable_chapter_pipeline.py"
   workflow_dispatch:
 
 permissions:
@@ -46,7 +47,8 @@ jobs:
             .github/scripts/patch_shinpo_ocr_regions.py \
             .github/scripts/patch_shinpo_progressive_pipeline.py \
             .github/scripts/patch_shinpo_ocr_tolerance_and_retry.py \
-            .github/scripts/patch_shinpo_reader_wake_and_visible_retry.py
+            .github/scripts/patch_shinpo_reader_wake_and_visible_retry.py \
+            .github/scripts/patch_shinpo_reliable_chapter_pipeline.py
 
       - name: Apply the original OCR region accuracy patch
         shell: bash
@@ -73,6 +75,14 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/patch_shinpo_reader_wake_and_visible_retry.py work/shinpo-source
+          git -C work/shinpo-source diff --check
+          git -C work/shinpo-source diff --stat
+
+      - name: Apply chapter-safe completion, exact batching and Ascent th3 bubble detection
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/patch_shinpo_reliable_chapter_pipeline.py work/shinpo-source
           git -C work/shinpo-source diff --check
           git -C work/shinpo-source diff --stat
 
@@ -129,6 +139,7 @@ jobs:
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlanner.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/SelectionOverlay.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLookahead.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindow.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindowState.kt
@@ -146,6 +157,7 @@ jobs:
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlannerTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlannerTest.kt
+          app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CaptionRegionTest.kt
           FILES
           sort -o "$expected" "$expected"
           git status --short -- \
@@ -158,7 +170,13 @@ jobs:
             app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate \
             | cut -c4- | sort > "$actual"
           diff -u "$expected" "$actual"
-          grep -Fq 'private val TIER_CHARS = listOf(400, 700, 1_500)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          grep -Fq 'private val TIER_CHARS = listOf(400, 700)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          grep -Fq 'const val MAX_CHARS = 700' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          grep -Fq 'MIN_DISPATCH_CHARS = 100' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt
+          grep -Fq 'PageCompletion.isComplete' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          grep -Fq 'activeJob?.join()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLookahead.kt
+          grep -Fq 'BubbleRegionDetector.Session(bitmap)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          grep -Fq 'TINY, NO_MAJORITY, NO_SEED, ESCAPED, MISSES_TEXT, TOO_SMALL, TOO_BIG, SPARSE' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageRenderer.kt
           grep -Fq 'const val SLACK_CHARS = 0' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
           grep -Fq 'private const val STRIP_HEIGHT = 1500' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           grep -Fq 'private const val STRIP_OVERLAP = 100' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
