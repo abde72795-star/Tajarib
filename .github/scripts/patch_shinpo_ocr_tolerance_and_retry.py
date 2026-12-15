@@ -556,7 +556,7 @@ path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/Translation
 value = read(path)
 value = once(
     value,
-    "import eu.kanade.tachiyomi.ui.reader.translate.PageOrder\\n",
+    "import eu.kanade.tachiyomi.ui.reader.translate.PageOrder\n",
     "",
     "Remove the unused selected-page import after removing the popup retry control",
 )
