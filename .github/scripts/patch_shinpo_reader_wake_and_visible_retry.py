@@ -171,26 +171,28 @@ value = once(
 
 write(path, value)
 
-# 2b) Do not reject short English words or 1-letter dialogue solely by generic length gates.
+# 2b) Extend the existing short-text tolerance without stacking duplicate confidence variables.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessor.kt"
 value = read(path)
 value = once(
     value,
-    "        val confidenceThreshold = confidenceThresholdPercent.coerceIn(0, 100) / 100f",
-    """        val configuredThreshold = confidenceThresholdPercent.coerceIn(0, 100) / 100f
-        val letterCount = text.count(Char::isLetter)
+    """        val letterCount = text.count(Char::isLetter)
+        val textHeightFloor = maxOf(3f, minOf(pageWidth, pageHeight) * 0.0045f)
+        // Tiny bubbles and one-to-three-letter words must not inherit the full-page confidence floor.
+        val shortOrSmall = letterCount <= 3 || (bottom - top) < textHeightFloor * 1.6f""",
+    """        val letterCount = text.count(Char::isLetter)
         val wordCount = text.trim().split(Regex("\\\\s+")).count { it.any(Char::isLetter) }
-        val shortDialogue = letterCount in 1..6 || (letterCount <= 18 && wordCount in 2..4)
-        val smallBox = (bottom - top) < maxOf(3f, minOf(pageWidth, pageHeight) * 0.0045f) * 1.6f
-        // Short dialogue is common in comics; keep a non-zero floor but don't apply the
-        // page-wide confidence slider unchanged to 2–6-letter words or compact phrases.
-        val confidenceThreshold = if (shortDialogue || smallBox) minOf(configuredThreshold, 0.35f) else configuredThreshold""",
-    "Apply a bounded confidence floor to short dialogue and compact phrases",
+        val textHeightFloor = maxOf(3f, minOf(pageWidth, pageHeight) * 0.0045f)
+        // Short dialogue (including two-word fragments) keeps a bounded, non-zero confidence floor.
+        val shortOrSmall = letterCount in 1..6 || (letterCount <= 18 && wordCount in 2..4) ||
+            (bottom - top) < textHeightFloor * 1.6f""",
+    "Extend short-text confidence allowance to 2–6-letter words and compact phrases",
 )
 value = once(
     value,
     """        val minimumLetters = when {
             profile.script == CandidateScript.CJK -> 1
+            profile.script == CandidateScript.LATIN && value.length == 1 && value[0] in "AI" -> 1
             else -> 2
         }""",
     """        val minimumLetters = when {
