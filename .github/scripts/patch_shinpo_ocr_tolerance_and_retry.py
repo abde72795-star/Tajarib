@@ -190,6 +190,46 @@ value = add_before_final_brace(value, """    @Test
 """, "Add regressions for short digit lookalikes in Auto OCR")
 write(path, value)
 
+# 5b) Apply the same short-number second-look rule to Closer Look (ML Kit and other engines).
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt"
+value = read(path)
+value = once(
+    value,
+    """        val text = line.text
+        val floor = confidenceFloor(scriptOf(line, language))
+        if (floor <= 0f || text.isBlank()) return emptyList()
+        val reasons = ArrayList<String>()""",
+    """        val text = line.text
+        if (text.isBlank()) return emptyList()
+        val reasons = ArrayList<String>()
+        val compact = text.filterNot(Char::isWhitespace)
+        if (compact.length in 1..2 && compact.all(Char::isDigit)) {
+            reasons += "short numeric lookalike"
+        }
+        val floor = confidenceFloor(scriptOf(line, language))
+        if (floor <= 0f) return reasons""",
+    "Trigger Closer Look for short numeric-only OCR results, including Latin",
+)
+write(path, value)
+
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt"
+value = read(path)
+value = add_before_final_brace(value, """    @Test
+    fun shortDigitOnlyLatinTokensAreRecheckedWithoutALatinConfidenceFloor() {
+        UncertainTextDetector.reasons(line("10", 0.99f), "en").contains("short numeric lookalike") shouldBe true
+        UncertainTextDetector.reasons(line("2026", 0.99f), "en").shouldBeEmpty()
+        UncertainTextDetector.reasons(line("TO", 0.99f), "en").shouldBeEmpty()
+    }
+
+    @Test
+    fun validSecondReadingCanCorrectAShortNumericLookalike() {
+        val original = line("10", 0.99f)
+        OcrResultResolver.decide(original, "TO", 0.88f, Script.OTHER) shouldBe CloserLookDecision.TAKEN
+        OcrResultResolver.decide(original, "10", 0.99f, Script.OTHER) shouldBe CloserLookDecision.AGREED
+    }
+""", "Add Closer Look regressions for short numeric glyph confusions")
+write(path, value)
+
 # 5a) Split densely stacked detector rows at a slightly stronger horizontal valley.
 # This prevents one CTC crop from containing two tightly spaced dialogue lines.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMath.kt"
