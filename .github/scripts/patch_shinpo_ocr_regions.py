@@ -53,7 +53,7 @@ batch_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/Translat
 batch_source = read(batch_path)
 expected_tiers = "private val TIER_CHARS = listOf(400, 700, 1_500)"
 if expected_tiers not in batch_source:
-    raise SystemExit("The pinned source is not the expected 400/700/1500 batch-tier baseline.")
+    raise SystemExit("The pinned source does not match the expected reference batch-planner baseline.")
 
 # 1) Add one tested scaling function to RegionPlanner. Geometry/grouping constants
 #    and the existing bubble/line clustering algorithm remain unchanged.
@@ -192,4 +192,5 @@ if expected_tiers not in read(batch_path):
 
 print("OCR region accuracy patch applied.")
 print("Updated files: RegionPlanner.kt, PageTranslationService.kt, RegionPlannerTest.kt")
-print("Preserved: 400/700/1500 translation batches, OCR strip dimensions, background cleaning/inpainting, and rendering pipeline.")
+print("Reference batch-planner baseline verified; the progressive stage applies the 400/700 bubble-context caps next.")
+print("Preserved OCR strip dimensions, background cleaning/inpainting, and rendering pipeline.")
