@@ -151,26 +151,7 @@ ui = replace_once(ui, "الدفعات: 400 حرف، ثم 700، ثم 1500",
                   "Show the actual two-stage batch limits")
 write(ui_path, ui)
 
-progressive_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt"
-progressive = read(progressive_path)
 tick = chr(96)
-old_ready = '''    fun readyCount(texts: List<String>, batchNumber: Int): Int {
-        if (texts.isEmpty()) return 0
-        val batches = TranslationBatchPlanner.plan(texts, batchNumber)
-        if (batches.size > 1) return batches.first().parts.maxOf { it.blockIndex } + 1
-        return if (texts.sumOf { it.length } >= TranslationBatchPlanner.limitFor(batchNumber)) texts.size else 0
-    }'''
-new_ready = '''    fun readyCount(texts: List<String>, batchNumber: Int, flushPartial: Boolean = false): Int {
-        if (texts.isEmpty()) return 0
-        val batches = TranslationBatchPlanner.plan(texts, batchNumber)
-        val first = batches.firstOrNull() ?: return 0
-        val firstChars = first.parts.sumOf { it.text.length }
-        val dispatch = firstChars >= TranslationBatchPlanner.limitFor(batchNumber) ||
-            batches.size > 1 || flushPartial
-        return if (dispatch) first.parts.maxOf { it.blockIndex } + 1 else 0
-    }'''
-progressive = replace_once(progressive, old_ready, new_ready, "Enable partial early-batch dispatch")
-write(progressive_path, progressive)
 
 region_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlanner.kt"
 region = read(region_path)
@@ -317,6 +298,213 @@ service = replace_once(
     "        OcrTextSanitizer.filter(joinCaptionColumns(bitmap, joinTightColumns(filterOcr(bitmap, grouped))))",
     "Filter scan-site noise before language routing and batch sizing",
 )
+
+bubble_context_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/BubbleContextPlanner.kt"
+bubble_context = r'''package eu.kanade.tachiyomi.ui.reader.translate
+
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Builds provider contexts from independently identified OCR bubbles.
+ * Proximity is measured in page pixels and adapts to the detected text height.
+ */
+internal object BubbleContextPlanner {
+    internal data class Bubble(
+        val index: Int,
+        val text: String,
+        val textBounds: BubbleRegionDetector.Bounds,
+        val regionBounds: BubbleRegionDetector.Bounds,
+    )
+    internal data class Context(val indices: List<Int>, val characterCount: Int)
+
+    const val MIN_CONTEXT_CHARS = 100
+    const val FALLBACK_CONTEXT_BUBBLES = 4
+    private const val FIRST_CONTEXT_MAX_CHARS = 400
+    private const val LATER_CONTEXT_MAX_CHARS = 700
+    private const val MAX_CONTEXT_ITEMS = 40
+
+    fun nextContext(
+        bubbles: List<Bubble>,
+        batchNumber: Int,
+        flushPending: Boolean = false,
+    ): Context? {
+        if (bubbles.isEmpty()) return null
+        val ordered = bubbles.filter { it.text.isNotBlank() }.sortedBy { it.index }
+        if (ordered.isEmpty()) return null
+        val gapLimit = spatialGapLimit(ordered)
+        val parent = IntArray(ordered.size) { it }
+
+        fun root(value: Int): Int {
+            var node = value
+            while (parent[node] != node) {
+                parent[node] = parent[parent[node]]
+                node = parent[node]
+            }
+            return node
+        }
+        fun connect(first: Int, second: Int) {
+            val a = root(first)
+            val b = root(second)
+            if (a != b) parent[b] = a
+        }
+        for (first in ordered.indices) {
+            for (second in first + 1 until ordered.size) {
+                if (isNearby(ordered[first].regionBounds, ordered[second].regionBounds, gapLimit)) {
+                    connect(first, second)
+                }
+            }
+        }
+
+        val components = LinkedHashMap<Int, MutableList<Bubble>>()
+        ordered.indices.forEach { index ->
+            components.getOrPut(root(index)) { ArrayList() }.add(ordered[index])
+        }
+        val sortedComponents = components.values.sortedBy { component -> component.minOf { it.index } }
+        val maxChars = if (batchNumber <= 0) FIRST_CONTEXT_MAX_CHARS else LATER_CONTEXT_MAX_CHARS
+
+        for (component in sortedComponents) {
+            val componentChars = component.sumOf { it.text.length }
+            if (!flushPending && componentChars < MIN_CONTEXT_CHARS &&
+                component.size < FALLBACK_CONTEXT_BUBBLES
+            ) continue
+
+            val selected = ArrayList<Bubble>()
+            var selectedChars = 0
+            for (bubble in component) {
+                if (selected.size >= MAX_CONTEXT_ITEMS) break
+                if (selected.isNotEmpty() && selectedChars + bubble.text.length > maxChars) break
+                selected += bubble
+                selectedChars += bubble.text.length
+            }
+            if (selected.isEmpty()) continue
+
+            if (!flushPending && selectedChars < MIN_CONTEXT_CHARS &&
+                selected.size < FALLBACK_CONTEXT_BUBBLES
+            ) {
+                val trigger = component.drop(selected.size).firstOrNull {
+                    it.text.length >= MIN_CONTEXT_CHARS
+                }
+                if (trigger != null) return Context(listOf(trigger.index), trigger.text.length)
+                continue
+            }
+            return Context(selected.map { it.index }, selectedChars)
+        }
+        return null
+    }
+
+    private fun spatialGapLimit(bubbles: List<Bubble>): Int {
+        val spans = bubbles.map {
+            min(it.textBounds.width().coerceAtLeast(1), it.textBounds.height().coerceAtLeast(1))
+        }.sorted()
+        return (spans[spans.size / 2] * 2.5f).roundToInt().coerceIn(24, 120)
+    }
+
+    private fun isNearby(
+        first: BubbleRegionDetector.Bounds,
+        second: BubbleRegionDetector.Bounds,
+        limit: Int,
+    ): Boolean {
+        val dx = max(max(first.left - second.right, second.left - first.right), 0)
+        val dy = max(max(first.top - second.bottom, second.top - first.bottom), 0)
+        return hypot(dx.toDouble(), dy.toDouble()) <= limit
+    }
+}
+'''
+write(bubble_context_path, bubble_context)
+
+context_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/BubbleContextPlannerTest.kt"
+context_tests = r'''package eu.kanade.tachiyomi.ui.reader.translate
+
+import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
+
+class BubbleContextPlannerTest {
+    private fun bubble(index: Int, chars: Int, x: Int = 0, y: Int = index * 50) =
+        BubbleContextPlanner.Bubble(
+            index, "x".repeat(chars),
+            BubbleRegionDetector.Bounds(x, y, x + 80, y + 24),
+            BubbleRegionDetector.Bounds(x, y, x + 80, y + 24),
+        )
+
+    @Test fun aSingleHundredCharacterBubbleIsSentImmediately() {
+        val result = BubbleContextPlanner.nextContext(listOf(bubble(0, 100)), 0)
+        result?.indices shouldBe listOf(0)
+        result?.characterCount shouldBe 100
+    }
+
+    @Test fun aSingleTwoHundredCharacterBubbleDoesNotWaitForLowerBubbles() {
+        val result = BubbleContextPlanner.nextContext(listOf(bubble(0, 200)), 0)
+        result?.indices shouldBe listOf(0)
+        result?.characterCount shouldBe 200
+    }
+
+    @Test fun twoNearbyTwoHundredCharacterBubblesShareOneContext() {
+        val result = BubbleContextPlanner.nextContext(
+            listOf(bubble(0, 200, 0, 0), bubble(1, 200, 100, 0)), 0,
+        )
+        result?.indices shouldBe listOf(0, 1)
+        result?.characterCount shouldBe 400
+    }
+
+    @Test fun ninetyFiveEarlierCharactersJoinTheNearbyHundredCharacterTrigger() {
+        val result = BubbleContextPlanner.nextContext(
+            listOf(bubble(0, 20, y = 0), bubble(1, 30, y = 50),
+                bubble(2, 45, y = 100), bubble(3, 100, y = 150)), 0,
+        )
+        result?.indices shouldBe listOf(0, 1, 2, 3)
+        result?.characterCount shouldBe 195
+    }
+
+    @Test fun nearbyEarlierSmallBubblesJoinALargeBubble() {
+        val result = BubbleContextPlanner.nextContext(
+            listOf(bubble(0, 20, y = 0), bubble(1, 30, y = 50), bubble(2, 200, y = 100)), 0,
+        )
+        result?.indices shouldBe listOf(0, 1, 2)
+        result?.characterCount shouldBe 250
+    }
+
+    @Test fun fourNearbySmallBubblesCanUseTheFallbackContext() {
+        val result = BubbleContextPlanner.nextContext(
+            listOf(bubble(0, 10, y = 0), bubble(1, 12, y = 50),
+                bubble(2, 14, y = 100), bubble(3, 16, y = 150)), 0,
+        )
+        result?.indices shouldBe listOf(0, 1, 2, 3)
+        result?.characterCount shouldBe 52
+    }
+
+    @Test fun oneSmallBubbleRemainsPendingUntilMoreContextArrives() {
+        BubbleContextPlanner.nextContext(listOf(bubble(0, 95)), 0) shouldBe null
+    }
+
+    @Test fun aDistantReadyBubbleDoesNotForceAnEarlierSmallComponentToDispatch() {
+        val result = BubbleContextPlanner.nextContext(
+            listOf(bubble(0, 50, y = 0), bubble(1, 150, y = 300)), 0,
+        )
+        result?.indices shouldBe listOf(1)
+        result?.characterCount shouldBe 150
+    }
+
+    @Test fun finalPageFlushesAContextBelowTheNormalMinimum() {
+        val result = BubbleContextPlanner.nextContext(
+            listOf(bubble(0, 35), bubble(1, 40, y = 50)), 0, flushPending = true,
+        )
+        result?.indices shouldBe listOf(0, 1)
+        result?.characterCount shouldBe 75
+    }
+
+    @Test fun laterContextsUseSevenHundredCharacterUpperLimit() {
+        val result = BubbleContextPlanner.nextContext(
+            List(5) { bubble(it, 150, y = it * 50) }, 1,
+        )
+        result?.indices shouldBe listOf(0, 1, 2, 3)
+        result?.characterCount shouldBe 600
+    }
+}
+'''
+write(context_test_path, context_tests)
 
 new_regions = r'''    private suspend fun recogniseByRegions(
         bitmap: Bitmap,
@@ -539,22 +727,45 @@ new_early = r'''    private suspend fun translateWhileReading(
                     val texts = run.map {
                         LatinOcrFixer.fix(PaddleOcrMath.normalizeForTranslation(it.text), blockSource)
                     }
-                    val count = ProgressiveReading.readyCount(
-                        texts, early.batches, flushPartial = true,
-                    )
-                    if (count == 0) break
-
-                    val blocks = run.take(count).mapIndexed { index, block ->
-                        block.copy(
-                            id = "early:" + (early.texts.size + index),
-                            readingOrder = early.texts.size + index,
+                    // Use the same page-scoped Ascent th3 flood-fill session as OCR line grouping.
+                    // A rejected detector result safely falls back to the original OCR text bounds.
+                    val candidates = run.mapIndexed { index, block ->
+                        val detected = bubbleSession(bitmap).detectDetailed(block.box)
+                        val textBounds = BubbleRegionDetector.Bounds(
+                            block.box.left, block.box.top, block.box.right, block.box.bottom,
                         )
+                        val regionBounds = if (
+                            detected.rejection == null &&
+                            detected.bounds.width() > 0 &&
+                            detected.bounds.height() > 0
+                        ) detected.bounds else textBounds
+                        BubbleContextPlanner.Bubble(
+                            index = index,
+                            text = texts[index],
+                            textBounds = textBounds,
+                            regionBounds = regionBounds,
+                        )
+                    }
+                    val context = BubbleContextPlanner.nextContext(
+                        candidates,
+                        early.batches,
+                        flushPending = reading.finalPage,
+                    ) ?: break
+                    val selectedIndexes = context.indices
+                    val selectedTexts = selectedIndexes.map { texts[it] }
+                    val blocks = selectedIndexes.map { index ->
+                        val block = run[index]
+                        val stableId = block.id.ifBlank {
+                            listOf(block.box.left, block.box.top, block.box.right, block.box.bottom)
+                                .joinToString(":")
+                        }
+                        block.copy(id = "early:" + stableId)
                     }
                     var newlyRendered = 0
                     val outcome = translateAll(
                         bitmap = bitmap,
                         blocks = blocks,
-                        texts = texts.take(count),
+                        texts = selectedTexts,
                         source = blockSource,
                         target = target,
                         priority = priority,
@@ -729,6 +940,19 @@ write(renderer_path, renderer)
 # 9. Regression tests.
 planner_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlannerTest.kt"
 planner_tests = read(planner_test_path)
+old_tiers = '''    @Test
+    fun `batches grow from 400 to 700 to 1500 characters`() {
+        val batches = TranslationBatchPlanner.plan(texts(count = 60, length = 100))
+        batches.map { it.chars() } shouldBe listOf(400, 700, 1500, 1500, 1500, 400)
+    }'''
+new_tiers = '''    @Test
+    fun `batches grow from 400 to 700 characters and keep the later cap`() {
+        val batches = TranslationBatchPlanner.plan(texts(count = 60, length = 100))
+        batches.map { it.chars() } shouldBe listOf(400, 700, 700, 700, 700, 700, 700, 700, 700)
+    }'''
+planner_tests = replace_once(planner_tests, old_tiers, new_tiers, "Update planner tests to remove the 1500 tier")
+planner_tests = replace_once(planner_tests, "listOf(700, 1500)", "listOf(700, 700, 700, 100)",
+                             "Update later language run expectations without a 1500 tier")
 old_overflow_test = (
     "    @Test\n    fun " + tick + "a batch may pass its limit by twenty characters to finish a text" + tick + "() {\n"
     '        TranslationBatchPlanner.plan(listOf("a".repeat(200), "b".repeat(220), "c")).map { it.chars() } shouldBe\n'
