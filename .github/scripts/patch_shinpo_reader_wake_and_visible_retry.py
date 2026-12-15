@@ -39,7 +39,7 @@ def add_before_final_brace(value: str, addition: str, label: str) -> str:
 # 1) Resolve AUTO to a Latin-script recogniser only when page evidence is strongly Latin.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguageProfiles.kt"
 value = read(path)
-anchor = """    /** Prefer the manga-trained FP32 recogniser for Japanese/Chinese pages, including vertical text. */"""
+anchor = """    /** Prefer the manga-trained FP32 recogniser for explicit or observed Japanese/Chinese pages. */"""
 addition = """    /**
      * Resolve AUTO to a Latin-script recogniser only when the page evidence is strongly Latin.
      * This affects missed-region/second-look recognition, never the user's translation language.
