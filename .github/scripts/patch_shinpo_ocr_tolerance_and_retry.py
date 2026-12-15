@@ -230,6 +230,17 @@ value = add_before_final_brace(value, """    @Test
 """, "Add Closer Look regressions for short numeric glyph confusions")
 write(path, value)
 
+# The second-read confidence must also use all returned lines, not the single weakest line.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt"
+value = read(path)
+value = once(
+    value,
+    "val confidence = read.mapNotNull { it.confidence?.takeIf(Float::isFinite) }.minOrNull() ?: 0f",
+    "val confidence = PaddleOcrMath.aggregateConfidence(read) ?: 0f",
+    "Aggregate confidence across all lines returned by Closer Look",
+)
+write(path, value)
+
 # 5a) Split densely stacked detector rows at a slightly stronger horizontal valley.
 # This prevents one CTC crop from containing two tightly spaced dialogue lines.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMath.kt"
