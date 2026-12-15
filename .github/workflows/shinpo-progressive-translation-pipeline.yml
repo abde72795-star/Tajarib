@@ -14,6 +14,12 @@ on:
       - ".github/scripts/patch_shinpo_reader_wake_and_visible_retry.py"
       - ".github/scripts/patch_shinpo_reliable_chapter_pipeline.py"
   workflow_dispatch:
+    inputs:
+      build_preview:
+        description: "Build and upload the arm64 preview only after all OCR recovery phases are complete"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -171,6 +177,7 @@ jobs:
             | cut -c4- | sort > "$actual"
           diff -u "$expected" "$actual"
           grep -Fq 'private val TIER_CHARS = listOf(400, 700)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          grep -Fq 'الدفعات: 400 حرف، ثم 700، ثم 700' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt
           grep -Fq 'const val MAX_CHARS = 700' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
           grep -Fq 'MIN_DISPATCH_CHARS = 100' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt
           grep -Fq 'PageCompletion.isComplete' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
@@ -197,7 +204,7 @@ jobs:
           grep -Fq 'fun selectedPage()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrder.kt
           echo "Patch scope and progressive OCR/retry invariants verified."
 
-      - name: Compile, test and assemble arm64 preview
+      - name: Compile and test the source without creating an APK
         working-directory: work/shinpo-source
         shell: bash
         run: |
@@ -205,15 +212,15 @@ jobs:
           ./gradlew --no-parallel --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8" "-Pkotlin.daemon.jvmargs=-Xmx2g" :app:compilePreviewKotlin --stacktrace --console=plain
           ./gradlew --no-parallel --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8" "-Pkotlin.daemon.jvmargs=-Xmx2g" :app:testReleaseUnitTest --console=plain
           ./gradlew --no-parallel --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8" "-Pkotlin.daemon.jvmargs=-Xmx2g" verifySqlDelightMigration --console=plain
-          ./gradlew --stop
-          ./gradlew --no-parallel --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8" "-Pkotlin.daemon.jvmargs=-Xmx2g" assemblePreview --stacktrace --console=plain
 
       - name: Verify APK ABI and runtime OCR weights
+        if: github.event_name == 'workflow_dispatch' && inputs.build_preview == true
         working-directory: work/shinpo-source
         shell: bash
         run: bash .github/scripts/verify_ocr_apk.sh
 
       - name: Upload progressive arm64 preview APK
+        if: github.event_name == 'workflow_dispatch' && inputs.build_preview == true
         uses: actions/upload-artifact@v4
         with:
           name: Shinpo-Progressive-OCR-Translation-arm64
