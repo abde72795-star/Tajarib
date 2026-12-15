@@ -110,7 +110,7 @@ path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguagePro
 value = read(path)
 anchor = """    /** Prefer the manga-trained FP32 recogniser for explicit or observed Japanese/Chinese pages. */"""
 addition = """    /**
-     * Resolve AUTO to a Latin-script recogniser only when the page evidence is strongly Latin.
+     * Resolve AUTO to a Latin-script recogniser when at least two observed letters are overwhelmingly Latin.
      * This affects missed-region/second-look recognition, never the user's translation language.
      */
     fun recognitionLanguage(language: String, blocks: List<TextBlock>): String {
@@ -124,7 +124,7 @@ addition = """    /**
                 if (Character.UnicodeScript.of(char.code) == Character.UnicodeScript.LATIN) latin++
             }
         }
-        return if (latin >= 4 && letters > 0 && latin * 100 >= letters * 85) "und-Latn" else language
+        return if (latin >= 2 && letters > 0 && latin * 100 >= letters * 85) "und-Latn" else language
     }
 
     /** Whether an automatic or explicit page is sufficiently Latin to use the V5 Latin reader. */
@@ -377,6 +377,12 @@ write(path, value)
 # 3) Closer Look selectively rereads low-confidence short Latin tokens and short numbers.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt"
 value = read(path)
+value = once(
+    value,
+    "    fun reasons(line: TextBlock, language: String): List<String> {",
+    "    private const val SHORT_LATIN_CONFIDENCE = 0.55f\n\n    fun reasons(line: TextBlock, language: String): List<String> {",
+    "Declare the bounded confidence floor used by short-Latin Closer Look",
+)
 value = once(
     value,
     """        val compact = text.filterNot(Char::isWhitespace)
@@ -741,7 +747,14 @@ test = """    @Test
         OcrLanguageProfiles.recognitionLanguage("auto", english) shouldBe "und-Latn"
         OcrLanguageProfiles.prefersLatin("auto", english) shouldBe true
 
-        val mixed = english + TextBlock(android.graphics.Rect(0, 60, 100, 90), "こんにちは")
+        val shortYes = listOf(TextBlock(android.graphics.Rect(0, 60, 80, 80), "yes"))
+        OcrLanguageProfiles.recognitionLanguage("auto", shortYes) shouldBe "und-Latn"
+        OcrLanguageProfiles.prefersLatin("auto", shortYes) shouldBe true
+        val shortNo = listOf(TextBlock(android.graphics.Rect(0, 60, 80, 80), "no"))
+        OcrLanguageProfiles.recognitionLanguage("auto", shortNo) shouldBe "und-Latn"
+        OcrLanguageProfiles.prefersLatin("auto", shortNo) shouldBe true
+
+        val mixed = english + TextBlock(android.graphics.Rect(0, 90, 100, 120), "こんにちは")
         OcrLanguageProfiles.recognitionLanguage("auto", mixed) shouldBe "auto"
         OcrLanguageProfiles.prefersLatin("auto", mixed) shouldBe false
         OcrLanguageProfiles.recognitionLanguage("en", english) shouldBe "en"
@@ -771,6 +784,21 @@ value = once(
     "            uncoveredCalls++\n            lastLanguage = sourceLanguage\n            lastExisting = alreadyRead",
     "Record the uncovered-region PP language",
 )
+value = add_before_final_brace(value, """    @Test
+    fun twoAndThreeLetterEnglishTokensUseTheLatinPpRecognizerInAutoMode() = runBlocking {
+        val shortWord = block(1, 1, "yes", confidence = 0.35f)
+        val mlKit = FakeMlKit { _, _ -> listOf(shortWord) }
+        val paddle = FakePaddle(
+            fullPage = { _, _ -> error("Successful missed-region pass must not run a full-page fallback") },
+            uncovered = { _, _, _ -> emptyList() },
+        )
+        val result = AscentAutoOcrEngine(mlKit, paddle).recognise(page(), TranslationLanguages.AUTO)
+
+        assertEquals("und-Latn", paddle.lastLanguage)
+        assertEquals(listOf("yes"), result.map { it.text })
+        assertEquals(1, paddle.uncoveredCalls)
+    }
+""", "Test Latin PP routing for very short Auto-language dialogue")
 test = """    @Test
     fun autoRoutesAnEnglishOnlyPagesMissedRegionsThroughTheLatinPpRecognizer() = runBlocking {
         val mlKit = FakeMlKit { _, _ ->
