@@ -90,6 +90,106 @@ service = once(
 )
 write(service_path, service)
 
+
+# Persist every successful progressive/early translation before drawing. Stable bubble IDs
+# match the final OCR pass, and a sentinel keeps an early slice from masquerading as a full OCR page.
+service = read(service_path)
+service = once(
+    service,
+    "ocr-layout-v18-slice-streaming-sanitized-v2",
+    "ocr-layout-v19-stable-early-bubble-cache-v1",
+    "Invalidate block cache after stable bubble identity change",
+)
+
+dollar = chr(36)
+old_candidate_id = (
+    'id = "' + dollar + '{imageHash.take(16)}:' + dollar + 'index:' +
+    dollar + '{box.left}:' + dollar + '{box.top}:' + dollar + '{box.right}:' + dollar + '{box.bottom}"'
+)
+new_candidate_id = (
+    'id = "' + dollar + '{imageHash.take(16)}:' + dollar + '{box.left}:' +
+    dollar + '{box.top}:' + dollar + '{box.right}:' + dollar + '{box.bottom}:' +
+    dollar + '{block.text.hashCode()}"'
+)
+service = once(service, old_candidate_id, new_candidate_id, "Use index-independent page/bubble identity")
+
+service = once(
+    service,
+    "private class EarlyText(val box: RetranslateScope.Box, val original: String, val translated: String)",
+    "private class EarlyText(val box: RetranslateScope.Box, val original: String, val translated: String, val id: String)",
+    "Keep stable identity in early OCR translations",
+)
+service = once(
+    service,
+    "                                    early, readings, bitmap, source, target, style, imageHash, manual,",
+    "                                    early, readings, bitmap, source, target, style, imageHash, blocksKey, manual,",
+    "Pass the exact page block-cache key into the early worker",
+)
+service = once(
+    service,
+    "        style: RenderStyle,\n        imageHash: String,\n        manual: List<StoredBlock>,",
+    "        style: RenderStyle,\n        imageHash: String,\n        blocksKey: String,\n        manual: List<StoredBlock>,",
+    "Give the early worker durable cache identity",
+)
+
+old_early_id = 'id = "early:" + (early.texts.size + index),'
+new_early_id = (
+    'id = "' + dollar + '{imageHash.take(16)}:' + dollar + '{block.box.left}:' +
+    dollar + '{block.box.top}:' + dollar + '{block.box.right}:' + dollar + '{block.box.bottom}:' +
+    dollar + '{block.text.hashCode()}",'
+)
+service = once(service, old_early_id, new_early_id, "Use the same stable identity in early and final OCR")
+
+service = once(
+    service,
+    "val savedById = cachedPartial.associateBy { it.id }\n                        blocks.forEachIndexed { index, block ->\n                            val saved = savedById[block.id]",
+    """val savedById = cachedPartial.associateBy { it.id }
+                        val cachedMatches = RetranslateScope.match(
+                            blocks.map { it.box.toScopeBox() },
+                            cachedPartial.map { RetranslateScope.Box(it.left, it.top, it.right, it.bottom) },
+                        )
+                        blocks.forEachIndexed { index, block ->
+                            val saved = savedById[block.id] ?: cachedPartial.getOrNull(cachedMatches.getOrElse(index) { -1 })""",
+    "Restore early results by stable bubble ID or matching OCR geometry",
+)
+
+old_early_callback = """                        if (translatedBlocks.isNotEmpty()) {
+                            val surface = early.surface"""
+new_early_callback = """                        if (translatedBlocks.isNotEmpty()) {
+                            // Persist provider-successful bubbles before allocating or drawing a bitmap.
+                            translatedBlocks.forEachIndexed { index, block ->
+                                early.texts += EarlyText(block.box.toScopeBox(), block.text, translatedTexts[index], block.id)
+                            }
+                            val partialStore = ArrayList<StoredBlock>(early.texts.size + 1)
+                            early.texts.forEachIndexed { index, item ->
+                                partialStore += StoredBlock(
+                                    item.box.left, item.box.top, item.box.right, item.box.bottom,
+                                    item.original, item.translated, item.id, index,
+                                )
+                            }
+                            // This sentinel means OCR has not finished the full page yet.
+                            partialStore += StoredBlock(0, 0, 0, 0, "", "", "__ocr_incomplete__", Int.MAX_VALUE)
+                            blocksCache.put(
+                                blocksKey,
+                                json.encodeToString(partialStore).toByteArray(Charsets.UTF_8),
+                            )
+                            val surface = early.surface"""
+service = once(service, old_early_callback, new_early_callback, "Persist early completed bubbles before rendering")
+
+old_duplicate_early_store = """                            translatedBlocks.forEachIndexed { index, block ->
+                                early.texts += EarlyText(
+                                    block.box.toScopeBox(), block.text, translatedTexts[index],
+                                )
+                            }
+                            newlyRendered += translatedBlocks.size"""
+service = once(
+    service,
+    old_duplicate_early_store,
+    "                            newlyRendered += translatedBlocks.size",
+    "Avoid adding early OCR results twice",
+)
+write(service_path, service)
+
 # 2) Restore interrupted chapter work instead of cancelling it whenever a page is selected.
 lookahead_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLookahead.kt"
 lookahead = read(lookahead_path)
