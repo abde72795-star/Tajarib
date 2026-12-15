@@ -287,38 +287,6 @@ lookahead = lookahead.replace("        const val LOAD_TIMEOUT_MS = 20_000L\n", "
 lookahead = lookahead.replace("        const val CHAPTER_LOAD_TIMEOUT_MS = 45_000L\n", "")
 write(lookahead_path, lookahead)
 
-# 3) Enforce the requested 400 / 700 / 700 ceiling and the strict 100-character
-#    in-reading dispatch floor. The final page pass still flushes any remaining text.
-batch_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt"
-batch = read(batch_path)
-batch = once(batch, "private val TIER_CHARS = listOf(400, 700, 1_500)", "private val TIER_CHARS = listOf(400, 700)", "Set the requested tier ceilings")
-batch = once(batch, "const val MAX_CHARS = 1_500", "const val MAX_CHARS = 700", "Cap every later batch at 700 characters")
-write(batch_path, batch)
-
-progressive = read(progressive_path)
-progressive = once(
-    progressive,
-    "    private const val MIN_MARGIN = 96",
-    "    const val MIN_DISPATCH_CHARS = 100\n    private const val MIN_MARGIN = 96",
-    "Add the strict 100-character in-reading floor",
-)
-progressive = once(
-    progressive,
-    "        val dispatch = firstChars >= TranslationBatchPlanner.limitFor(batchNumber) ||\n            batches.size > 1 || flushPartial",
-    "        val dispatch = firstChars >= MIN_DISPATCH_CHARS || flushPartial",
-    "Do not dispatch short batches merely because another batch exists",
-)
-write(progressive_path, progressive)
-
-service = read(service_path)
-service = once(
-    service,
-    "                        texts, early.batches, flushPartial = true,",
-    "                        texts, early.batches, flushPartial = false,",
-    "Keep the 100-character threshold during progressive reading",
-)
-write(service_path, service)
-
 # 4) Implement the final Ascent th3-style balloon detector. It uses a quantised 25x13
 #    colour sample, 42% majority, ellipse seeds, RGB-Manhattan flood fill, eight explicit
 #    rejection reasons, hole filling, largest-inscribed-rectangle calculation and ownership voting.
@@ -793,11 +761,6 @@ service = once(service,
     "Only mark confirmed no-text OCR results complete")
 write(service_path, service)
 
-ui_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt"
-ui = read(ui_path)
-ui = once(ui, "الدفعات: 400 حرف، ثم 700، ثم 1500", "الدفعات: 400 حرف، ثم 700، ثم 700", "Align the visible batch limits")
-write(ui_path, ui)
-
 # 4c) Keep the detector core JVM-pure so its flood-fill geometry can be unit-tested.
 renderer = read(renderer_path)
 start = renderer.index("internal object BubbleRegionDetector {")
@@ -924,50 +887,6 @@ service = once(
     "Return cached no-text pages as completed original images",
 )
 write(service_path, service)
-
-# Replace assumptions from the earlier 400/700/1500 and 400-character progressive threshold tests.
-progressive_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt"
-progressive_tests = read(progressive_test_path)
-progressive_tests = once(
-    progressive_tests,
-    """    @Test
-    fun firstPartialBatchIsDispatchedAfterItsQuietWindow() {
-        ProgressiveReading.readyCount(listOf(text(150), text(200)), 0) shouldBe 0
-        ProgressiveReading.readyCount(listOf(text(150), text(200)), 0, flushPartial = true) shouldBe 2
-        ProgressiveReading.readyCount(listOf(text(150), text(260)), 0) shouldBe 1
-    }""",
-    """    @Test
-    fun firstPartialBatchUsesTheStrictOneHundredCharacterFloor() {
-        ProgressiveReading.readyCount(listOf(text(99)), 0) shouldBe 0
-        ProgressiveReading.readyCount(listOf(text(100)), 0) shouldBe 1
-        ProgressiveReading.readyCount(listOf(text(150), text(260)), 0) shouldBe 1
-    }""",
-    "Test strict 100-character first dispatch",
-)
-progressive_tests = once(
-    progressive_tests,
-    "ProgressiveReading.readyCount(listOf(text(500)), 1) shouldBe 0",
-    "ProgressiveReading.readyCount(listOf(text(500)), 1) shouldBe 1",
-    "Test the same early floor in later batches",
-)
-write(progressive_test_path, progressive_tests)
-
-planner_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlannerTest.kt"
-planner_tests = read(planner_test_path)
-planner_tests = once(
-    planner_tests,
-    "listOf(400, 700, 1500, 1500, 1500, 400)",
-    "listOf(400, 700, 700, 700, 700, 700, 700, 700, 700)",
-    "Test the 400/700/700 batch ceiling",
-)
-planner_tests = once(
-    planner_tests,
-    "listOf(700, 1500)",
-    "listOf(700, 700, 700, 100)",
-    "Test later language runs stay capped at 700",
-)
-write(planner_test_path, planner_tests)
-
 
 # 4d) Give Fast mode a small automatic second look, and prevent lookahead from
 #     advancing past any page for which the translation service did not return completion.
@@ -1308,16 +1227,6 @@ progressive_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/transla
 tests = read(progressive_test_path)
 test_block = r'''
     @Test
-    fun inReadingDispatchWaitsForOneHundredCharactersAndTiersStayCapped() {
-        ProgressiveReading.readyCount(listOf(text(99)), 0) shouldBe 0
-        ProgressiveReading.readyCount(listOf(text(100)), 0) shouldBe 1
-        TranslationBatchPlanner.limitFor(0) shouldBe 400
-        TranslationBatchPlanner.limitFor(1) shouldBe 700
-        TranslationBatchPlanner.limitFor(2) shouldBe 700
-        TranslationBatchPlanner.MAX_CHARS shouldBe 700
-    }
-
-    @Test
     fun pageCompletionRequiresOcrTranslationAndRenderingIndependently() {
         PageCompletion.isComplete(true, true, true) shouldBe true
         PageCompletion.isComplete(false, true, true) shouldBe false
@@ -1325,7 +1234,7 @@ test_block = r'''
         PageCompletion.isComplete(true, true, false) shouldBe false
     }
 '''
-if "inReadingDispatchWaitsForOneHundredCharactersAndTiersStayCapped" not in tests:
+if "pageCompletionRequiresOcrTranslationAndRenderingIndependently" not in tests:
     last = tests.rfind("}")
     if last < 0:
         raise SystemExit("ProgressiveReadingTest: class closing brace not found")
@@ -1367,5 +1276,5 @@ if "th3FloodFillFindsABoundedBalloonAndItsLargestInscribedRectangle" not in capt
     caption_tests = caption_tests[:last] + bubble_test + caption_tests[last:]
 write(caption_test_path, caption_tests)
 
-print("Applied chapter-safe page completion, non-cancelling lookahead, 400/700/700 batching,")
-print("100-character progressive dispatch, and the final Ascent th3 bubble detector.")
+print("Applied chapter-safe completion, non-cancelling lookahead, and Ascent th3 detection.")
+print("The existing translation batch planner and progressive dispatch policy are left unchanged.")
