@@ -300,7 +300,6 @@ value = once(
     internal fun assignAllowed""",
     "Expose Unicode-aware Latin dialogue context for language fallback",
 )
-)
 write(path, value)
 
 path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessorTest.kt"
@@ -355,6 +354,18 @@ write(path, value)
 
 path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt"
 value = read(path)
+value = add_before_final_brace(value, """    @Test
+    fun shortDialogueTriggersSecondLookWithoutRetestingOrdinaryTwoWordText() {
+        listOf("yes", "boss", "thank").forEach { word ->
+            UncertainTextDetector.reasons(line(word, 0.50f), "auto").isNotEmpty() shouldBe true
+            UncertainTextDetector.reasons(line(word, 0.80f), "auto").shouldBeEmpty()
+        }
+        UncertainTextDetector.reasons(line("i see", 0.50f), "auto").isNotEmpty() shouldBe true
+        UncertainTextDetector.reasons(line("n no", 0.50f), "auto").isNotEmpty() shouldBe true
+        UncertainTextDetector.reasons(line("ML text", null), "auto").shouldBeEmpty()
+        UncertainTextDetector.reasons(line("ML text", 0.40f), "auto").shouldBeEmpty()
+    }
+""", "Test short dialogue retries without false-positive ordinary phrases")
 value = once(
     value,
     '        DoubtedReading.isDoubted(line("ok", 0.4f), "en") shouldBe false',
