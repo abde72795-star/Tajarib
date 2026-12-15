@@ -325,6 +325,7 @@ internal object BubbleContextPlanner {
     private const val FIRST_CONTEXT_MAX_CHARS = 400
     private const val LATER_CONTEXT_MAX_CHARS = 700
     private const val MAX_CONTEXT_ITEMS = 40
+    private const val MAX_COMPONENT_SPAN_GAPS = 4
 
     fun nextContext(
         bubbles: List<Bubble>,
@@ -336,6 +337,13 @@ internal object BubbleContextPlanner {
         if (ordered.isEmpty()) return null
         val gapLimit = spatialGapLimit(ordered)
         val parent = IntArray(ordered.size) { it }
+        val componentLeft = IntArray(ordered.size) { ordered[it].regionBounds.left }
+        val componentTop = IntArray(ordered.size) { ordered[it].regionBounds.top }
+        val componentRight = IntArray(ordered.size) { ordered[it].regionBounds.right }
+        val componentBottom = IntArray(ordered.size) { ordered[it].regionBounds.bottom }
+        // Nearby bubbles may form a local dialogue context, but a chain must not bridge
+        // distant parts of an entire page.
+        val maxComponentSpan = gapLimit * MAX_COMPONENT_SPAN_GAPS
 
         fun root(value: Int): Int {
             var node = value
@@ -348,7 +356,17 @@ internal object BubbleContextPlanner {
         fun connect(first: Int, second: Int) {
             val a = root(first)
             val b = root(second)
-            if (a != b) parent[b] = a
+            if (a == b) return
+            val left = min(componentLeft[a], componentLeft[b])
+            val top = min(componentTop[a], componentTop[b])
+            val right = max(componentRight[a], componentRight[b])
+            val bottom = max(componentBottom[a], componentBottom[b])
+            if (right - left > maxComponentSpan || bottom - top > maxComponentSpan) return
+            parent[b] = a
+            componentLeft[a] = left
+            componentTop[a] = top
+            componentRight[a] = right
+            componentBottom[a] = bottom
         }
         for (first in ordered.indices) {
             for (second in first + 1 until ordered.size) {
@@ -366,12 +384,13 @@ internal object BubbleContextPlanner {
         val maxChars = if (batchNumber <= 0) FIRST_CONTEXT_MAX_CHARS else LATER_CONTEXT_MAX_CHARS
 
         // A 100+ character context always outranks a short four-bubble fallback elsewhere.
-        val component = sortedComponents.firstOrNull {
-            it.sumOf { bubble -> bubble.text.length } >= MIN_CONTEXT_CHARS
-        } ?: sortedComponents.firstOrNull {
-            it.size >= FALLBACK_CONTEXT_BUBBLES
-        } ?: if (flushPending) sortedComponents.firstOrNull() else null
-            ?: return null
+        val component = (
+            sortedComponents.firstOrNull {
+                it.sumOf { bubble -> bubble.text.length } >= MIN_CONTEXT_CHARS
+            } ?: sortedComponents.firstOrNull {
+                it.size >= FALLBACK_CONTEXT_BUBBLES
+            } ?: if (flushPending) sortedComponents.firstOrNull() else null
+        ) ?: return null
         val componentChars = component.sumOf { it.text.length }
 
         val selected = ArrayList<Bubble>()
@@ -498,6 +517,14 @@ class BubbleContextPlannerTest {
         )
         result?.indices shouldBe listOf(1)
         result?.characterCount shouldBe 150
+    }
+
+    @Test fun nearbyBubbleChainsCannotBridgeAcrossTheWholePage() {
+        val result = BubbleContextPlanner.nextContext(
+            List(8) { bubble(it, 10, y = it * 50) }, 0,
+        )
+        result?.indices shouldBe listOf(0, 1, 2, 3)
+        result?.characterCount shouldBe 40
     }
 
     @Test fun aHundredCharacterContextOutranksAnEarlierFourBubbleFallback() {
