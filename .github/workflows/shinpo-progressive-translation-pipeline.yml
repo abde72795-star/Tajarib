@@ -98,6 +98,7 @@ jobs:
           cat > "$expected" <<'FILES'
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngine.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CleanBackground.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessor.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrTextSanitizer.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrEngine.kt
@@ -117,6 +118,7 @@ jobs:
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/DetectionThresholdTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngineTest.kt
+          app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessorTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMathTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrTextSanitizerTest.kt
