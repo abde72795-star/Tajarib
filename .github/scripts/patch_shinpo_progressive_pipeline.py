@@ -34,11 +34,16 @@ def replace_function(content: str, start: str, end: str, replacement: str, label
         raise SystemExit(f"{label}: end anchor not found")
     return content[:first] + replacement.rstrip() + "\n\n" + content[last:]
 
-# Exact tier limits: 400 -> 700 -> 1500, then 1500 for later requests.
+# Exact tier limits: 400 for the first context, then 700 for later contexts.
 batch_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt"
 batch = read(batch_path)
 if "private val TIER_CHARS = listOf(400, 700, 1_500)" not in batch:
-    raise SystemExit("Pinned source does not contain the expected 400/700/1500 tiers.")
+    raise SystemExit("Pinned source does not contain the expected base tier schedule.")
+batch = replace_once(batch, "private val TIER_CHARS = listOf(400, 700, 1_500)",
+                     "private val TIER_CHARS = listOf(400, 700)",
+                     "Remove the unsupported 1500-character tier")
+batch = replace_once(batch, "const val MAX_CHARS = 1_500", "const val MAX_CHARS = 700",
+                     "Set the repeated upper batch limit to 700")
 batch = replace_once(batch, "const val SLACK_CHARS = 20", "const val SLACK_CHARS = 0",
                      "Remove the old 20-character overrun")
 new_plan = r'''    fun plan(texts: List<String>, startBatch: Int = 0): List<TranslationBatch> {
@@ -139,6 +144,13 @@ batch = replace_function(batch, "    private fun split(text: String, limit: Int)
                          "Replace splitter with surrogate-safe tier prefix")
 write(batch_path, batch)
 
+ui_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt"
+ui = read(ui_path)
+ui = replace_once(ui, "الدفعات: 400 حرف، ثم 700، ثم 1500",
+                  "الدفعات: 400 حرف، ثم 700 حرف",
+                  "Show the actual two-stage batch limits")
+write(ui_path, ui)
+
 progressive_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt"
 progressive = read(progressive_path)
 tick = chr(96)
@@ -232,7 +244,7 @@ service = replace_once(
     "Invalidate old OCR block cache after sanitization",
 )
 service = replace_once(service, "translation-scheduling=progressive-bounded-v1",
-                       "translation-scheduling=progressive-400-700-1500-slice-stream-v2",
+                       "translation-scheduling=bubble-context-100-400-700-slice-stream-v3",
                        "Invalidate previous translation schedule cache")
 retry_callback = (
     "        onRead: (List<TextBlock>, Int) -> Unit = { _, _ -> }, // KMK\n"
@@ -832,5 +844,5 @@ class OcrTextSanitizerTest {
 write(sanitizer_test_path, sanitizer_tests)
 
 print("Progressive OCR/translation patch applied.")
-print("Added slice streaming, 100 px overlap, exact 400/700/1500 limits, quiet-window dispatch,")
-print("watermark filtering, overlap deduplication, bounded inpaint snapshots and timing reports.")
+print("Added slice streaming, 100-character spatial bubble contexts, 400/700 batch caps,")
+print("Ascent th3 geometry routing, watermark filtering, safe inpaint snapshots and timing reports.")
