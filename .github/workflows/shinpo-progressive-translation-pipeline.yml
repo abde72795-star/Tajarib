@@ -10,6 +10,7 @@ on:
       - ".github/workflows/shinpo-progressive-translation-pipeline.yml"
       - ".github/scripts/patch_shinpo_progressive_pipeline.py"
       - ".github/scripts/patch_shinpo_ocr_tolerance_and_retry.py"
+      - ".github/scripts/patch_shinpo_reader_wake_and_visible_retry.py"
   workflow_dispatch:
 
 permissions:
@@ -43,7 +44,8 @@ jobs:
           python3 -m py_compile \
             .github/scripts/patch_shinpo_ocr_regions.py \
             .github/scripts/patch_shinpo_progressive_pipeline.py \
-            .github/scripts/patch_shinpo_ocr_tolerance_and_retry.py
+            .github/scripts/patch_shinpo_ocr_tolerance_and_retry.py \
+            .github/scripts/patch_shinpo_reader_wake_and_visible_retry.py
 
       - name: Apply the original OCR region accuracy patch
         shell: bash
@@ -62,6 +64,14 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/patch_shinpo_ocr_tolerance_and_retry.py work/shinpo-source
+          git -C work/shinpo-source diff --check
+          git -C work/shinpo-source diff --stat
+
+      - name: Apply selective Latin OCR, pen wakeup and visible viewport retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/patch_shinpo_reader_wake_and_visible_retry.py work/shinpo-source
           git -C work/shinpo-source diff --check
           git -C work/shinpo-source diff --stat
 
@@ -110,7 +120,9 @@ jobs:
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageWindows.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguageProfiles.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlanner.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/SelectionOverlay.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindow.kt
@@ -121,6 +133,7 @@ jobs:
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngineTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLookTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessorTest.kt
+          app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguageProfilesTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMathTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrTextSanitizerTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrderTest.kt
@@ -144,6 +157,12 @@ jobs:
           grep -Fq 'private const val REGION_SETTLE_GUARD = 300' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           grep -Fq 'ocr_first_slice_ms=' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageMetrics.kt
           grep -Fq 'retryRequests' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindowState.kt
+          grep -Fq 'visibleRetryRequests' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindowState.kt
+          grep -Fq 'selectionStopRequests' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindowState.kt
+          grep -Fq 'includeVisible = true' app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
+          grep -Fq 'visibleImageFractions()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt
+          grep -Fq 'SHORT_LATIN_CONFIDENCE = 0.55f' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt
+          grep -Fq 'recognitionLanguage(sourceLanguage, mlKitBlocks)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngine.kt
           grep -Fq 'PageOrder.selectedPage()?.let' app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
           ! grep -Fq 'requestRetry((currentPage - 1)' app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
           grep -Fq 'fun selectedPage()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrder.kt
