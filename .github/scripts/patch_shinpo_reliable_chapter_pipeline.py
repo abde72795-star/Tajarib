@@ -846,6 +846,22 @@ detector = detector.replace(
     "ownerBounds[ownerId] = region to inner",
 )
 detector = detector.replace("fun detect(input: Rect): Detection", "fun detect(input: Bounds): Detection")
+detector = detector.replace("private fun samplePoints(box: Rect): IntArray", "private fun samplePoints(box: Bounds): IntArray")
+detector = once(
+    detector,
+    """val overlapWidth = (min(right, box.right) - max(left, box.left)).coerceAtLeast(0)
+            val overlapHeight = (min(bottom, box.bottom) - max(top, box.top)).coerceAtLeast(0)
+            val coverage = overlapWidth.toLong() * overlapHeight / textArea.toDouble()""",
+    """var coveredTextPixels = 0
+            for (i in 0 until tail) {
+                val index = queue[i]
+                val x = index % width
+                val y = index / width
+                if (x in box.left until box.right && y in box.top until box.bottom) coveredTextPixels++
+            }
+            val coverage = coveredTextPixels.toDouble() / textArea.toDouble()""",
+    "Measure actual flood pixels inside the OCR text box rather than bounding-box overlap",
+)
 detector = once(
     detector,
     "val box = Rect(\n                input.left.coerceIn(0, width),",
