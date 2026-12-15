@@ -1,0 +1,652 @@
+#!/usr/bin/env python3
+"""Apply chapter-safe OCR completion, uninterrupted lookahead, strict batching and Ascent th3 bubble bounds."""
+
+from pathlib import Path
+import sys
+
+if len(sys.argv) != 2:
+    raise SystemExit("usage: patch_shinpo_reliable_chapter_pipeline.py <shinpo-source-root>")
+
+ROOT = Path(sys.argv[1])
+
+def read(relative):
+    path = ROOT / relative
+    if not path.is_file():
+        raise SystemExit(f"Required source file is missing: {relative}")
+    return path.read_text(encoding="utf-8")
+
+def write(relative, value):
+    (ROOT / relative).write_text(value, encoding="utf-8")
+
+def once(value, old, new, label):
+    count = value.count(old)
+    if count != 1:
+        raise SystemExit(f"{label}: expected one anchor, found {count}")
+    return value.replace(old, new, 1)
+
+def between(value, start, end, replacement, label):
+    first = value.find(start)
+    if first < 0:
+        raise SystemExit(f"{label}: start anchor not found")
+    last = value.find(end, first + len(start))
+    if last < 0:
+        raise SystemExit(f"{label}: end anchor not found")
+    return value[:first] + replacement.rstrip() + "\n\n" + value[last:]
+
+# 1) A page is complete only when OCR has ended, every required translation is valid,
+#    and every translated block was rendered successfully. A partial image is not a success.
+progressive_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt"
+progressive = read(progressive_path)
+if "internal object PageCompletion" not in progressive:
+    progressive += r'''
+
+/** Page work has three independent completion gates; drawing alone is never a success. */
+internal object PageCompletion {
+    fun isComplete(
+        ocrFinished: Boolean,
+        translationsFinished: Boolean,
+        renderingFinished: Boolean,
+    ): Boolean = ocrFinished && translationsFinished && renderingFinished
+}
+'''
+write(progressive_path, progressive)
+
+service_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt"
+service = read(service_path)
+old_final = '''                if (complete && renderSuccessful) {
+                    cache.put(pageKey, out)
+                    readyPages[readyKey] = pageKey // KMK
+                }
+                if (publishStatus) _status.value = Status.Done(cached = false)'''
+new_final = '''                val pageComplete = PageCompletion.isComplete(
+                    ocrFinished = true,
+                    translationsFinished = complete,
+                    renderingFinished = renderSuccessful,
+                )
+                if (!pageComplete) {
+                    // Keep partial block translations in blocksCache, but do not publish a completed
+                    // page image. The holder remains eligible to resume this page from its saved work.
+                    scan?.onRecognised?.invoke(false)
+                    if (publishStatus) _status.value = Status.Idle
+                    return@withLock null
+                }
+                cache.put(pageKey, out)
+                readyPages[readyKey] = pageKey // KMK
+                if (publishStatus) _status.value = Status.Done(cached = false)'''
+service = once(service, old_final, new_final, "Separate OCR/translation/render completion")
+old_group = '''        val regionCache = HashMap<String, Rect>()
+        fun speechRegion(block: TextBlock): Rect {
+            val key = "\${block.box.left}:\${block.box.top}:\${block.box.right}:\${block.box.bottom}"
+            return regionCache.getOrPut(key) { BubbleRegionDetector.detect(bitmap, block.box) }
+        }'''
+new_group = '''        // One detector session per page preserves pixel ownership across OCR lines. Lines in
+        // the same balloon vote for the already-owned component instead of launching a new fill.
+        val bubbleSession = BubbleRegionDetector.Session(bitmap)
+        val regionCache = HashMap<String, Rect>()
+        fun speechRegion(block: TextBlock): Rect {
+            val key = "\${block.box.left}:\${block.box.top}:\${block.box.right}:\${block.box.bottom}"
+            return regionCache.getOrPut(key) { bubbleSession.detect(block.box) }
+        }'''
+service = once(service, old_group, new_group, "Share bubble ownership across OCR lines")
+write(service_path, service)
+
+# 2) Restore interrupted chapter work instead of cancelling it whenever a page is selected.
+lookahead_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLookahead.kt"
+lookahead = read(lookahead_path)
+lookahead = once(
+    lookahead,
+    "                activeJob?.cancelAndJoin()",
+    "                // A new selection is queued, but the current chapter scan must reach its boundary.\n                activeJob?.join()",
+    "Do not cancel a chapter scan when a new reader position arrives",
+)
+lookahead = once(
+    lookahead,
+    "        activeJob?.cancel()\n        requests.trySend(request)",
+    "        requests.trySend(request)",
+    "Queue page changes behind the active chapter scan",
+)
+old_next = '''                val next = request.next
+                if (next != null) {
+                    preload(next)
+                    if (next.state is ReaderChapter.State.Loading) {
+                        val state = withTimeoutOrNull(CHAPTER_LOAD_TIMEOUT_MS) {
+                            next.stateFlow.first {
+                                it is ReaderChapter.State.Loaded || it is ReaderChapter.State.Error
+                            }
+                        }
+                        if (state !is ReaderChapter.State.Loaded) return@launch
+                    }
+                    if (next.state is ReaderChapter.State.Loaded) {
+                        load(next, 0, inNext = true)?.let { work.send(it) }
+                    }
+                }'''
+new_next = '''                val next = request.next
+                if (next != null) {
+                    preload(next)
+                    // Do not treat an unfinished chapter load or a timeout as end-of-chapter.
+                    val state = next.stateFlow.first {
+                        it is ReaderChapter.State.Loaded || it is ReaderChapter.State.Error
+                    }
+                    if (state !is ReaderChapter.State.Loaded) {
+                        throw IllegalStateException("The next chapter failed to load; background reading was not marked complete.")
+                    }
+                    load(next, 0, inNext = true)?.let { work.send(it) }
+                }'''
+lookahead = once(lookahead, old_next, new_next, "Wait for the next chapter to load")
+old_load = '''        } catch (error: Throwable) {
+            logcat(LogPriority.WARN, error) { "Could not load an upcoming page" }
+            null
+        }
+    }
+
+    private suspend fun awaitReady(page: ReaderPage): Boolean {
+        if (page.status == eu.kanade.tachiyomi.source.model.Page.State.Ready) return true
+        val loader = page.chapter.pageLoader ?: return false
+        return coroutineScope {
+            val loading = launch { loader.loadPage(page) }
+            val state = withTimeoutOrNull(LOAD_TIMEOUT_MS) {
+                page.statusFlow.first {
+                    it == eu.kanade.tachiyomi.source.model.Page.State.Ready ||
+                        it is eu.kanade.tachiyomi.source.model.Page.State.Error
+                }
+            }
+            loading.cancel()
+            state == eu.kanade.tachiyomi.source.model.Page.State.Ready
+        }
+    }'''
+new_load = '''        } catch (error: Throwable) {
+            logcat(LogPriority.WARN, error) { "Could not load an upcoming page; stopping in order rather than skipping it" }
+            throw error
+        }
+    }
+
+    private suspend fun awaitReady(page: ReaderPage): Boolean {
+        if (page.status == eu.kanade.tachiyomi.source.model.Page.State.Ready) return true
+        val loader = page.chapter.pageLoader
+            ?: throw IllegalStateException("No page loader is available for page \${page.index}.")
+        return coroutineScope {
+            val loading = launch { loader.loadPage(page) }
+            try {
+                val state = page.statusFlow.first {
+                    it == eu.kanade.tachiyomi.source.model.Page.State.Ready ||
+                        it is eu.kanade.tachiyomi.source.model.Page.State.Error
+                }
+                if (state == eu.kanade.tachiyomi.source.model.Page.State.Ready) {
+                    true
+                } else {
+                    throw IllegalStateException("Page \${page.index} failed to load; later pages were not advanced past it.")
+                }
+            } finally {
+                loading.cancelAndJoin()
+            }
+        }
+    }'''
+lookahead = once(lookahead, old_load, new_load, "Wait for each page without converting loading into completion")
+lookahead = lookahead.replace("import kotlinx.coroutines.withTimeoutOrNull\n", "")
+lookahead = lookahead.replace("        const val LOAD_TIMEOUT_MS = 20_000L\n", "")
+lookahead = lookahead.replace("        const val CHAPTER_LOAD_TIMEOUT_MS = 45_000L\n", "")
+write(lookahead_path, lookahead)
+
+# 3) Enforce the requested 400 / 700 / 700 ceiling and the strict 100-character
+#    in-reading dispatch floor. The final page pass still flushes any remaining text.
+batch_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt"
+batch = read(batch_path)
+batch = once(batch, "private val TIER_CHARS = listOf(400, 700, 1_500)", "private val TIER_CHARS = listOf(400, 700)", "Set the requested tier ceilings")
+batch = once(batch, "const val MAX_CHARS = 1_500", "const val MAX_CHARS = 700", "Cap every later batch at 700 characters")
+write(batch_path, batch)
+
+progressive = read(progressive_path)
+progressive = once(
+    progressive,
+    "    private const val MIN_MARGIN = 96",
+    "    const val MIN_DISPATCH_CHARS = 100\n    private const val MIN_MARGIN = 96",
+    "Add the strict 100-character in-reading floor",
+)
+progressive = once(
+    progressive,
+    "        val dispatch = firstChars >= TranslationBatchPlanner.limitFor(batchNumber) ||\n            batches.size > 1 || flushPartial",
+    "        val dispatch = firstChars >= MIN_DISPATCH_CHARS || flushPartial",
+    "Do not dispatch short batches merely because another batch exists",
+)
+write(progressive_path, progressive)
+
+service = read(service_path)
+service = once(
+    service,
+    "                        texts, early.batches, flushPartial = true,",
+    "                        texts, early.batches, flushPartial = false,",
+    "Keep the 100-character threshold during progressive reading",
+)
+write(service_path, service)
+
+# 4) Implement the final Ascent th3-style balloon detector. It uses a quantised 25x13
+#    colour sample, 42% majority, ellipse seeds, RGB-Manhattan flood fill, eight explicit
+#    rejection reasons, hole filling, largest-inscribed-rectangle calculation and ownership voting.
+renderer_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageRenderer.kt"
+renderer = read(renderer_path)
+if "import kotlin.math.ceil" not in renderer:
+    renderer = once(renderer, "import kotlin.math.abs\n", "import kotlin.math.abs\nimport kotlin.math.ceil\nimport kotlin.math.sqrt\n", "Import bounded thumbnail scaling math")
+
+bubble_detector = r'''/**
+ * Ascent th3-compatible speech-balloon detector.
+ *
+ * A page-scoped Session owns every accepted background component. Later OCR lines vote against
+ * that ownership map, so several lines in one balloon resolve to the same stable region.
+ */
+internal object BubbleRegionDetector {
+    internal enum class Rejection {
+        TINY, NO_MAJORITY, NO_SEED, ESCAPED, MISSES_TEXT, TOO_SMALL, TOO_BIG, SPARSE,
+    }
+
+    internal data class Detection(
+        val bounds: Rect,
+        val inscribed: Rect,
+        val rejection: Rejection?,
+        val fillRatio: Float,
+        val textCoverage: Float,
+        val reusedOwner: Boolean = false,
+    )
+
+    class Session(bitmap: Bitmap) {
+        private val factor: Int
+        private val workspace: Workspace
+
+        init {
+            val pixelCount = bitmap.width.toLong() * bitmap.height.toLong()
+            factor = max(1, ceil(sqrt(pixelCount.toDouble() / MAX_THUMBNAIL_PIXELS)).toInt())
+            val width = max(1, bitmap.width / factor)
+            val height = max(1, bitmap.height / factor)
+            val thumbnail = if (width == bitmap.width && height == bitmap.height) {
+                bitmap
+            } else {
+                Bitmap.createScaledBitmap(bitmap, width, height, true)
+            }
+            val pixels = IntArray(width * height)
+            thumbnail.getPixels(pixels, 0, width, 0, 0, width, height)
+            if (thumbnail !== bitmap) thumbnail.recycle()
+            workspace = Workspace(pixels, width, height, factor, bitmap.width, bitmap.height)
+        }
+
+        fun detect(textBox: Rect): Rect = detectDetailed(textBox).bounds
+
+        fun detectDetailed(textBox: Rect): Detection =
+            workspace.detect(toThumbnail(textBox))
+
+        private fun toThumbnail(box: Rect): Rect = Rect(
+            (box.left / factor).coerceAtLeast(0),
+            (box.top / factor).coerceAtLeast(0),
+            ((box.right + factor - 1) / factor).coerceAtLeast(1),
+            ((box.bottom + factor - 1) / factor).coerceAtLeast(1),
+        )
+    }
+
+    /** Pure pixel entry point used by regression tests; coordinates are already thumbnail pixels. */
+    internal fun detectPixels(pixels: IntArray, width: Int, height: Int, textBox: Rect): Detection =
+        Workspace(pixels, width, height, 1, width, height).detect(textBox)
+
+    private class Workspace(
+        private val pixels: IntArray,
+        private val width: Int,
+        private val height: Int,
+        private val factor: Int,
+        private val originalWidth: Int,
+        private val originalHeight: Int,
+    ) {
+        private val owners = IntArray(pixels.size)
+        private val visited = IntArray(pixels.size)
+        private val ownerBounds = HashMap<Int, Rect>()
+        private var visitToken = 0
+        private var nextOwner = 1
+
+        fun detect(input: Rect): Detection {
+            val box = Rect(
+                input.left.coerceIn(0, width),
+                input.top.coerceIn(0, height),
+                input.right.coerceIn(0, width),
+                input.bottom.coerceIn(0, height),
+            )
+            if (box.width() < 3 || box.height() < 3) return rejected(box, Rejection.TINY)
+
+            val samples = samplePoints(box)
+            if (samples.isEmpty()) return rejected(box, Rejection.NO_MAJORITY)
+
+            // Reuse an already accepted component before sampling a second colour/flood for the same balloon.
+            ownerVote(samples)?.let { ownerId ->
+                val region = ownerBounds[ownerId]
+                if (region != null) {
+                    val scaled = toOriginal(region)
+                    return Detection(Rect(scaled), Rect(scaled), null, 1f, 1f, reusedOwner = true)
+                }
+            }
+
+            data class ColourStats(var count: Int = 0, var red: Int = 0, var green: Int = 0, var blue: Int = 0)
+            val histogram = HashMap<Int, ColourStats>()
+            samples.forEach { index ->
+                val color = pixels[index]
+                val key = quantized(color)
+                val item = histogram.getOrPut(key) { ColourStats() }
+                item.count++
+                item.red += (color shr 16) and 0xFF
+                item.green += (color shr 8) and 0xFF
+                item.blue += color and 0xFF
+            }
+            val dominant = histogram.maxByOrNull { it.value.count } ?: return rejected(box, Rejection.NO_MAJORITY)
+            if (dominant.value.count < ceil(samples.size * MIN_MAJORITY).toInt()) {
+                return rejected(box, Rejection.NO_MAJORITY)
+            }
+            val background = Color.rgb(
+                dominant.value.red / dominant.value.count,
+                dominant.value.green / dominant.value.count,
+                dominant.value.blue / dominant.value.count,
+            )
+
+            val rx = max(2f, box.width() * SEED_ELLIPSE_X)
+            val ry = max(2f, box.height() * SEED_ELLIPSE_Y)
+            val cx = (box.left + box.right - 1) / 2f
+            val cy = (box.top + box.bottom - 1) / 2f
+            val seedLeft = (cx - rx).toInt().coerceAtLeast(0)
+            val seedRight = (cx + rx).toInt().coerceAtMost(width - 1)
+            val seedTop = (cy - ry).toInt().coerceAtLeast(0)
+            val seedBottom = (cy + ry).toInt().coerceAtMost(height - 1)
+            val seeds = IntArray(max(1, (seedRight - seedLeft + 1) * (seedBottom - seedTop + 1)))
+            var seedCount = 0
+            for (y in seedTop..seedBottom) {
+                for (x in seedLeft..seedRight) {
+                    val dx = (x - cx) / rx
+                    val dy = (y - cy) / ry
+                    if (dx * dx + dy * dy > 1f) continue
+                    val index = y * width + x
+                    if (
+                        owners[index] == 0 &&
+                        quantized(pixels[index]) == dominant.key &&
+                        rgbManhattan(pixels[index], background) <= MAX_RGB_DISTANCE
+                    ) {
+                        seeds[seedCount++] = index
+                    }
+                }
+            }
+            if (seedCount == 0) return rejected(box, Rejection.NO_SEED)
+
+            visitToken++
+            if (visitToken == Int.MAX_VALUE) {
+                visited.fill(0)
+                visitToken = 1
+            }
+            val queue = IntArray(pixels.size)
+            var head = 0
+            var tail = 0
+            var escaped = false
+            var left = width
+            var top = height
+            var right = 0
+            var bottom = 0
+
+            fun add(index: Int) {
+                if (owners[index] != 0 || visited[index] == visitToken) return
+                if (rgbManhattan(pixels[index], background) > MAX_RGB_DISTANCE) return
+                visited[index] = visitToken
+                queue[tail++] = index
+            }
+
+            for (i in 0 until seedCount) add(seeds[i])
+            while (head < tail) {
+                val index = queue[head++]
+                val x = index % width
+                val y = index / width
+                if (x == 0 || y == 0 || x == width - 1 || y == height - 1) escaped = true
+                left = min(left, x)
+                top = min(top, y)
+                right = max(right, x + 1)
+                bottom = max(bottom, y + 1)
+                if (x > 0) add(index - 1)
+                if (x + 1 < width) add(index + 1)
+                if (y > 0) add(index - width)
+                if (y + 1 < height) add(index + width)
+            }
+
+            if (tail == 0) return rejected(box, Rejection.NO_SEED)
+            if (escaped) return rejected(box, Rejection.ESCAPED)
+
+            val textArea = box.width().toLong() * box.height()
+            val overlapWidth = (min(right, box.right) - max(left, box.left)).coerceAtLeast(0)
+            val overlapHeight = (min(bottom, box.bottom) - max(top, box.top)).coerceAtLeast(0)
+            val coverage = overlapWidth.toLong() * overlapHeight / textArea.toDouble()
+            if (coverage < MIN_TEXT_COVERAGE) return rejected(box, Rejection.MISSES_TEXT, coverage.toFloat())
+            if (tail < textArea * MIN_AREA_MULTIPLIER) return rejected(box, Rejection.TOO_SMALL, coverage.toFloat())
+            if (tail > textArea * MAX_AREA_MULTIPLIER) return rejected(box, Rejection.TOO_BIG, coverage.toFloat())
+
+            val regionWidth = right - left
+            val regionHeight = bottom - top
+            val regionArea = regionWidth.toLong() * regionHeight
+            if (regionArea <= 0L || regionArea > pixels.size.toLong()) return rejected(box, Rejection.SPARSE)
+            val mask = ByteArray(regionArea.toInt())
+            for (i in 0 until tail) {
+                val index = queue[i]
+                mask[(index / width - top) * regionWidth + index % width - left] = 1
+            }
+
+            // Fill enclosed holes (notably the counters inside letters) before inscribed-rectangle analysis.
+            val outside = ByteArray(mask.size)
+            val holeQueue = IntArray(mask.size)
+            var holeHead = 0
+            var holeTail = 0
+            fun addOutside(index: Int) {
+                if (mask[index].toInt() != 0 || outside[index].toInt() != 0) return
+                outside[index] = 1
+                holeQueue[holeTail++] = index
+            }
+            for (x in 0 until regionWidth) {
+                addOutside(x)
+                addOutside((regionHeight - 1) * regionWidth + x)
+            }
+            for (y in 0 until regionHeight) {
+                addOutside(y * regionWidth)
+                addOutside(y * regionWidth + regionWidth - 1)
+            }
+            while (holeHead < holeTail) {
+                val index = holeQueue[holeHead++]
+                val x = index % regionWidth
+                val y = index / regionWidth
+                if (x > 0) addOutside(index - 1)
+                if (x + 1 < regionWidth) addOutside(index + 1)
+                if (y > 0) addOutside(index - regionWidth)
+                if (y + 1 < regionHeight) addOutside(index + regionWidth)
+            }
+            var filled = tail
+            for (i in mask.indices) {
+                if (mask[i].toInt() == 0 && outside[i].toInt() == 0) {
+                    mask[i] = 1
+                    filled++
+                }
+            }
+
+            val fillRatio = filled.toFloat() / regionArea.toFloat()
+            if (fillRatio < MIN_FILL_RATIO) return rejected(box, Rejection.SPARSE, coverage.toFloat(), fillRatio)
+
+            val innerLocal = largestInscribedRectangle(mask, regionWidth, regionHeight)
+            if (innerLocal.isEmpty) return rejected(box, Rejection.SPARSE, coverage.toFloat(), fillRatio)
+            val region = Rect(left, top, right, bottom)
+            val inner = Rect(
+                left + innerLocal.left,
+                top + innerLocal.top,
+                left + innerLocal.right,
+                top + innerLocal.bottom,
+            )
+            val ownerId = nextOwner++
+            for (i in mask.indices) {
+                if (mask[i].toInt() != 0) owners[(top + i / regionWidth) * width + left + i % regionWidth] = ownerId
+            }
+            ownerBounds[ownerId] = Rect(region)
+            return Detection(toOriginal(region), toOriginal(inner), null, fillRatio, coverage.toFloat())
+        }
+
+        private fun samplePoints(box: Rect): IntArray {
+            val padX = max(4, box.width() / 2)
+            val padY = max(4, box.height() / 2)
+            val left = (box.left - padX).coerceAtLeast(0)
+            val right = (box.right + padX).coerceAtMost(width - 1)
+            val top = (box.top - padY).coerceAtLeast(0)
+            val bottom = (box.bottom + padY).coerceAtMost(height - 1)
+            val result = IntArray(25 * 13)
+            var size = 0
+            for (row in 0 until 13) {
+                val y = top + (bottom - top) * row / 12
+                for (column in 0 until 25) {
+                    val x = left + (right - left) * column / 24
+                    if (x in box.left until box.right && y in box.top until box.bottom) continue
+                    result[size++] = y * width + x
+                }
+            }
+            return result.copyOf(size)
+        }
+
+        private fun ownerVote(samples: IntArray): Int? {
+            if (samples.isEmpty()) return null
+            val votes = HashMap<Int, Int>()
+            samples.forEach { index ->
+                val owner = owners[index]
+                if (owner != 0) votes[owner] = (votes[owner] ?: 0) + 1
+            }
+            val best = votes.maxByOrNull { it.value } ?: return null
+            return best.key.takeIf { best.value >= ceil(samples.size * MIN_MAJORITY).toInt() }
+        }
+
+        private fun toOriginal(rect: Rect): Rect = Rect(
+            (rect.left * factor).coerceIn(0, originalWidth),
+            (rect.top * factor).coerceIn(0, originalHeight),
+            (rect.right * factor).coerceIn(0, originalWidth),
+            (rect.bottom * factor).coerceIn(0, originalHeight),
+        )
+
+        private fun rejected(box: Rect, reason: Rejection, coverage: Float = 0f, fill: Float = 0f) =
+            Detection(
+                Rect(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),
+                Rect(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),
+                reason,
+                fill,
+                coverage,
+            )
+    }
+
+    private fun quantized(color: Int): Int =
+        (((color shr 20) and 0xF) shl 8) or (((color shr 12) and 0xF) shl 4) or ((color shr 4) and 0xF)
+
+    private fun rgbManhattan(a: Int, b: Int): Int =
+        abs(((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)) +
+            abs(((a shr 8) and 0xFF) - ((b shr 8) and 0xFF)) +
+            abs((a and 0xFF) - (b and 0xFF))
+
+    private fun largestInscribedRectangle(mask: ByteArray, width: Int, height: Int): Rect {
+        val heights = IntArray(width)
+        val stack = IntArray(width + 1)
+        var best = Rect()
+        var bestArea = 0L
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                heights[x] = if (mask[y * width + x].toInt() != 0) heights[x] + 1 else 0
+            }
+            var top = -1
+            for (x in 0..width) {
+                val current = if (x == width) 0 else heights[x]
+                while (top >= 0 && heights[stack[top]] > current) {
+                    val bar = stack[top--]
+                    val h = heights[bar]
+                    val left = if (top < 0) 0 else stack[top] + 1
+                    val area = h.toLong() * (x - left)
+                    if (area > bestArea) {
+                        bestArea = area
+                        best = Rect(left, y - h + 1, x, y + 1)
+                    }
+                }
+                if (x < width) stack[++top] = x
+            }
+        }
+        return best
+    }
+
+    private const val MAX_THUMBNAIL_PIXELS = 1_500_000.0
+    private const val MIN_MAJORITY = 0.42
+    private const val MAX_RGB_DISTANCE = 60
+    private const val SEED_ELLIPSE_X = 0.80f
+    private const val SEED_ELLIPSE_Y = 0.80f
+    private const val MIN_TEXT_COVERAGE = 0.75
+    private const val MIN_AREA_MULTIPLIER = 1.3
+    private const val MAX_AREA_MULTIPLIER = 60.0
+    private const val MIN_FILL_RATIO = 0.42f
+}'''
+renderer = between(
+    renderer,
+    "internal object BubbleRegionDetector {",
+    "\n\n/** Scanline contour extraction",
+    bubble_detector,
+    "Replace heuristic bubble bounds with Ascent th3-style flood fill",
+)
+write(renderer_path, renderer)
+
+# 5) Focused regression tests for the independent page-completion gate, strict batch floor,
+#    and accepted bubble detector. Existing OCR and rendering tests remain intact.
+progressive_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt"
+tests = read(progressive_test_path)
+test_block = r'''
+    @Test
+    fun inReadingDispatchWaitsForOneHundredCharactersAndTiersStayCapped() {
+        ProgressiveReading.readyCount(listOf(text(99)), 0) shouldBe 0
+        ProgressiveReading.readyCount(listOf(text(100)), 0) shouldBe 1
+        TranslationBatchPlanner.limitFor(0) shouldBe 400
+        TranslationBatchPlanner.limitFor(1) shouldBe 700
+        TranslationBatchPlanner.limitFor(2) shouldBe 700
+        TranslationBatchPlanner.MAX_CHARS shouldBe 700
+    }
+
+    @Test
+    fun pageCompletionRequiresOcrTranslationAndRenderingIndependently() {
+        PageCompletion.isComplete(true, true, true) shouldBe true
+        PageCompletion.isComplete(false, true, true) shouldBe false
+        PageCompletion.isComplete(true, false, true) shouldBe false
+        PageCompletion.isComplete(true, true, false) shouldBe false
+    }
+'''
+if "inReadingDispatchWaitsForOneHundredCharactersAndTiersStayCapped" not in tests:
+    last = tests.rfind("}")
+    if last < 0:
+        raise SystemExit("ProgressiveReadingTest: class closing brace not found")
+    tests = tests[:last] + test_block + tests[last:]
+write(progressive_test_path, tests)
+
+caption_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/CaptionRegionTest.kt"
+caption_tests = read(caption_test_path)
+bubble_test = r'''
+    @Test
+    fun th3FloodFillFindsABoundedBalloonAndItsLargestInscribedRectangle() {
+        val width = 200
+        val height = 200
+        val fill = 0x00FFFFFF
+        val outside = 0x00202020
+        val pixels = IntArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            if (x in 30 until 170 && y in 40 until 160) fill else outside
+        }
+        val result = BubbleRegionDetector.detectPixels(
+            pixels,
+            width,
+            height,
+            android.graphics.Rect(80, 90, 120, 110),
+        )
+
+        result.rejection shouldBe null
+        result.bounds.contains(80, 90, 120, 110) shouldBe true
+        (result.inscribed.width() > 0 && result.inscribed.height() > 0) shouldBe true
+        (result.fillRatio >= 0.42f) shouldBe true
+        (result.textCoverage >= 0.75f) shouldBe true
+    }
+'''
+if "th3FloodFillFindsABoundedBalloonAndItsLargestInscribedRectangle" not in caption_tests:
+    last = caption_tests.rfind("}")
+    if last < 0:
+        raise SystemExit("CaptionRegionTest: class closing brace not found")
+    caption_tests = caption_tests[:last] + bubble_test + caption_tests[last:]
+write(caption_test_path, caption_tests)
+
+print("Applied chapter-safe page completion, non-cancelling lookahead, 400/700/700 batching,")
+print("100-character progressive dispatch, and the final Ascent th3 bubble detector.")
