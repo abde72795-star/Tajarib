@@ -1049,31 +1049,39 @@ service = once(
 old_closer = """                            val closerEngine = accurateRetranslate || readEngine === mlKitOcr || readEngine === ascentAutoOcr ||
                                 (readLevel >= OCR_LEVEL_ACCURATE && (readEngine === paddleOcr || readEngine === paddleMangaOcr))
                             if (readLevel >= 1 && preferences.ocrCloserLook().get() && closerEngine) {
+                                val closerManga = OcrLanguageProfiles.prefersManga(ocrLanguage, lines)
+                                val closerLatin = !closerManga && OcrLanguageProfiles.prefersLatin(ocrLanguage, lines) &&
+                                    (readEngine === mlKitOcr || readEngine === ascentAutoOcr)
+                                val closerLanguage = OcrLanguageProfiles.recognitionLanguage(ocrLanguage, lines)
                                 val closer = CloserLook(
                                     primaryId = readEngine.id,
-                                    secondary = if (OcrLanguageProfiles.prefersManga(ocrLanguage, lines) && readEngine !== paddleMangaOcr) {
-                                        paddleMangaOcr
-                                    } else {
-                                        paddleSmallOcr
+                                    secondary = when {
+                                        closerManga && readEngine !== paddleMangaOcr -> paddleMangaOcr
+                                        closerLatin -> paddleOcrV5
+                                        else -> paddleSmallOcr
                                     },
-                                    language = ocrLanguage,
+                                    language = closerLanguage,
                                     maxPixels = maxOcrRegionPixels,
                                 )
                                 lines = closer.refine(bitmap, lines, yieldGate)
                                 closerLookReport = closer.entries.map { it.asReportLine() }
                             }"""
-new_closer = '''                            val closerEngine = accurateRetranslate || readEngine === mlKitOcr || readEngine === ascentAutoOcr ||
+new_closer = """                            val closerEngine = accurateRetranslate || readEngine === mlKitOcr || readEngine === ascentAutoOcr ||
                                 (readLevel >= OCR_LEVEL_ACCURATE && (readEngine === paddleOcr || readEngine === paddleMangaOcr))
                             val runFastSelectiveLook = fastSelectiveRecovery && readEngine !== ascentAutoOcr
                             if ((readLevel >= 1 && preferences.ocrCloserLook().get() && closerEngine) || runFastSelectiveLook) {
+                                val closerManga = OcrLanguageProfiles.prefersManga(ocrLanguage, lines)
+                                val closerLatin = !closerManga && OcrLanguageProfiles.prefersLatin(ocrLanguage, lines) &&
+                                    (readEngine === mlKitOcr || readEngine === ascentAutoOcr)
+                                val closerLanguage = OcrLanguageProfiles.recognitionLanguage(ocrLanguage, lines)
                                 val closer = CloserLook(
                                     primaryId = readEngine.id,
-                                    secondary = if (OcrLanguageProfiles.prefersManga(ocrLanguage, lines) && readEngine !== paddleMangaOcr) {
-                                        paddleMangaOcr
-                                    } else {
-                                        paddleSmallOcr
+                                    secondary = when {
+                                        closerManga && readEngine !== paddleMangaOcr -> paddleMangaOcr
+                                        closerLatin -> paddleOcrV5
+                                        else -> paddleSmallOcr
                                     },
-                                    language = ocrLanguage,
+                                    language = closerLanguage,
                                     maxPixels = maxOcrRegionPixels,
                                     maxRegions = if (runFastSelectiveLook) FAST_SECOND_LOOK_REGIONS else 12,
                                 )
@@ -1091,7 +1099,8 @@ new_closer = '''                            val closerEngine = accurateRetransla
                                     lines = PaddleOcrMath.orderBlocks(lines + missed)
                                     fastRecoveryFinished = true
                                 }
-                            }'''
+                            }"""
+
 service = once(service, old_closer, new_closer, "Add bounded Fast OCR second-look and uncovered-region recovery")
 service = once(
     service,
