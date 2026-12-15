@@ -1,4 +1,5 @@
 name: Shinpo Progressive OCR and Translation Pipeline
+# Bubble-context rules are checked against the pinned th3-based OCR pipeline and regression tests.
 # Build trigger commit
 # Retry push after registering the workflow on the default branch
 
