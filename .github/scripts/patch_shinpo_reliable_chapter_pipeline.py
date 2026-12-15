@@ -218,10 +218,25 @@ lookahead = once(
 )
 old_next = '''                val next = request.next
                 if (next != null) {
+                    preload(next)
+                    if (next.state is ReaderChapter.State.Loading) {
+                        val state = withTimeoutOrNull(CHAPTER_LOAD_TIMEOUT_MS) {
+                            next.stateFlow.first {
+                                it is ReaderChapter.State.Loaded || it is ReaderChapter.State.Error
+                            }
+                        }
+                        if (state !is ReaderChapter.State.Loaded) return@launch
+                    }
+                    if (next.state is ReaderChapter.State.Loaded) {
+                        load(next, 0, inNext = true)?.let { work.send(it) }
+                    }
+                }'''
+new_next = '''                val next = request.next
+                if (next != null) {
                     var loaded = next.state is ReaderChapter.State.Loaded
                     for (attempt in 0 until CHAPTER_LOAD_ATTEMPTS) {
                         if (loaded) break
-                        preload(next)
+                        runCatching { preload(next) }
                         val state = withTimeoutOrNull(CHAPTER_LOAD_TIMEOUT_MS) {
                             next.stateFlow.first { it is ReaderChapter.State.Loaded }
                         }
@@ -235,47 +250,27 @@ old_next = '''                val next = request.next
                     }
                     load(next, 0, inNext = true)?.let { work.send(it) }
                 }'''
-new_next = '''                val next = request.next
-                if (next != null) {
-                    preload(next)
-                    // Do not treat an unfinished chapter load or a timeout as end-of-chapter.
-                    val state = next.stateFlow.first {
-                        it is ReaderChapter.State.Loaded || it is ReaderChapter.State.Error
-                    }
-                    if (state !is ReaderChapter.State.Loaded) {
-                        throw IllegalStateException("The next chapter failed to load; background reading was not marked complete.")
-                    }
-                    load(next, 0, inNext = true)?.let { work.send(it) }
-                }'''
-lookahead = once(lookahead, old_next, new_next, "Wait for the next chapter to load")
+lookahead = once(lookahead, old_next, new_next, "Wait for the next chapter to load with bounded retries")
 old_load = '''        } catch (error: Throwable) {
-            logcat(LogPriority.WARN, error) { "Could not load an upcoming page; stopping in order rather than skipping it" }
-            throw error
+            logcat(LogPriority.WARN, error) { "Could not load an upcoming page" }
+            null
         }
     }
 
     private suspend fun awaitReady(page: ReaderPage): Boolean {
         if (page.status == eu.kanade.tachiyomi.source.model.Page.State.Ready) return true
-        val loader = page.chapter.pageLoader
-            ?: throw IllegalStateException("No page loader is available for page \${page.index}.")
-        repeat(PAGE_LOAD_ATTEMPTS) { attempt ->
-            val state = coroutineScope {
-                val loading = launch { loader.loadPage(page) }
-                try {
-                    withTimeoutOrNull(LOAD_TIMEOUT_MS) {
-                        page.statusFlow.first {
-                            it == eu.kanade.tachiyomi.source.model.Page.State.Ready ||
-                                it is eu.kanade.tachiyomi.source.model.Page.State.Error
-                        }
-                    }
-                } finally {
-                    loading.cancelAndJoin()
+        val loader = page.chapter.pageLoader ?: return false
+        return coroutineScope {
+            val loading = launch { loader.loadPage(page) }
+            val state = withTimeoutOrNull(LOAD_TIMEOUT_MS) {
+                page.statusFlow.first {
+                    it == eu.kanade.tachiyomi.source.model.Page.State.Ready ||
+                        it is eu.kanade.tachiyomi.source.model.Page.State.Error
                 }
             }
-            if (state == eu.kanade.tachiyomi.source.model.Page.State.Ready) return true
-            if (attempt + 1 < PAGE_LOAD_ATTEMPTS) delay(PAGE_RETRY_DELAY_MS * (attempt + 1))
+            loading.cancel()
+            state == eu.kanade.tachiyomi.source.model.Page.State.Ready
         }
-        throw IllegalStateException("Page \${page.index} did not become ready after bounded retries; later pages were not advanced.")
     }'''
 new_load = '''        } catch (error: Throwable) {
             logcat(LogPriority.WARN, error) { "Could not load an upcoming page; stopping in order rather than skipping it" }
@@ -294,56 +289,67 @@ new_load = '''        } catch (error: Throwable) {
         }
         return last
     }
+
     private suspend fun awaitReady(page: ReaderPage): Boolean {
         if (page.status == eu.kanade.tachiyomi.source.model.Page.State.Ready) return true
         val loader = page.chapter.pageLoader
-            ?: throw IllegalStateException("No page loader is available for page \${page.index}.")
-        return coroutineScope {
-            val loading = launch { loader.loadPage(page) }
-            try {
-                val state = page.statusFlow.first {
-                    it == eu.kanade.tachiyomi.source.model.Page.State.Ready ||
-                        it is eu.kanade.tachiyomi.source.model.Page.State.Error
+            ?: throw IllegalStateException("No page loader is available for page ${page.index}.")
+        repeat(PAGE_LOAD_ATTEMPTS) { attempt ->
+            val state = coroutineScope {
+                val loading = launch {
+                    try {
+                        loader.loadPage(page)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Throwable) {
+                        // The state wait below times out; the next bounded attempt retries the loader.
+                    }
                 }
-                if (state == eu.kanade.tachiyomi.source.model.Page.State.Ready) {
-                    true
-                } else {
-                    throw IllegalStateException("Page \${page.index} failed to load; later pages were not advanced past it.")
+                try {
+                    withTimeoutOrNull(LOAD_TIMEOUT_MS) {
+                        page.statusFlow.first {
+                            it == eu.kanade.tachiyomi.source.model.Page.State.Ready ||
+                                it is eu.kanade.tachiyomi.source.model.Page.State.Error
+                        }
+                    }
+                } finally {
+                    loading.cancelAndJoin()
                 }
-            } finally {
-                loading.cancelAndJoin()
             }
+            if (state == eu.kanade.tachiyomi.source.model.Page.State.Ready) return true
+            if (attempt + 1 < PAGE_LOAD_ATTEMPTS) delay(PAGE_RETRY_DELAY_MS * (attempt + 1))
         }
+        throw IllegalStateException("Page ${page.index} did not become ready after bounded retries; later pages were not advanced.")
     }'''
-lookahead = once(lookahead, old_load, new_load, "Wait for each page without converting loading into completion")
+lookahead = once(lookahead, old_load, new_load, "Retry each upcoming page without allowing the cursor to skip it")
 lookahead = once(
     lookahead,
-    """        const val QUICK_PAGES = 2
+    """        const val LOAD_TIMEOUT_MS = 20_000L
+        const val QUICK_PAGES = 2
         const val WINDOW_PAGES = 1
         const val CHAPTER_LOAD_TIMEOUT_MS = 45_000L
-        const val LOAD_TIMEOUT_MS = 20_000L
         const val QUICK_LEVEL = 0
         const val ACCURATE_LEVEL = 2""",
-    """        const val QUICK_PAGES = 2
+    """        const val LOAD_TIMEOUT_MS = 20_000L
+        const val QUICK_PAGES = 2
         const val WINDOW_PAGES = 1
         const val CHAPTER_LOAD_TIMEOUT_MS = 45_000L
-        const val LOAD_TIMEOUT_MS = 20_000L
         const val QUICK_LEVEL = 0
         const val ACCURATE_LEVEL = 2
         const val PAGE_LOAD_ATTEMPTS = 3
         const val PAGE_RETRY_DELAY_MS = 700L
         const val CHAPTER_LOAD_ATTEMPTS = 3
         const val CHAPTER_RETRY_DELAY_MS = 1_000L""",
-    "Add bounded page and chapter retry limits",
+    "Add bounded page and chapter loading attempts",
 )
 if "import kotlinx.coroutines.delay" not in lookahead:
     lookahead = once(
         lookahead,
         "import kotlinx.coroutines.launch",
-        "import kotlinx.coroutines.launch\nimport kotlinx.coroutines.delay",
+        "import kotlinx.coroutines.launch\\nimport kotlinx.coroutines.delay",
         "Import bounded retry delay",
     )
-write(lookahead_path, lookahead)
+
 
 # 4) Implement the final Ascent th3-style balloon detector. It uses a quantised 25x13
 #    colour sample, 42% majority, ellipse seeds, RGB-Manhattan flood fill, eight explicit
@@ -1179,7 +1185,8 @@ lookahead = once(
                         }
                     } else if (!quick && first.found != null) {
                         readStrongly.add(key)
-                    }                    }""",
+                    }
+                    }""",
     "Never advance the chapter cursor past a page the translation service did not complete",
 )
 lookahead = once(
