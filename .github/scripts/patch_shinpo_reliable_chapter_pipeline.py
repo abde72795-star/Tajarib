@@ -188,6 +188,17 @@ service = once(
     "                            newlyRendered += translatedBlocks.size",
     "Avoid adding early OCR results twice",
 )
+service = once(
+    service,
+    """            val cachedPartial = storedCandidate?.takeIf { cached ->
+                cached.any { it.translated.isBlank() } && cached.any { it.translated.isNotBlank() }
+            }""",
+    """            val cachedPartial = storedCandidate?.takeIf { cached ->
+                cached.any { it.id == "__ocr_incomplete__" } ||
+                    (cached.any { it.translated.isBlank() } && cached.any { it.translated.isNotBlank() })
+            }?.filterNot { it.id == "__ocr_incomplete__" }""",
+    "Detect the incomplete OCR sentinel and exclude it from bubble geometry matching",
+)
 write(service_path, service)
 
 # 2) Restore interrupted chapter work instead of cancelling it whenever a page is selected.
@@ -207,18 +218,22 @@ lookahead = once(
 )
 old_next = '''                val next = request.next
                 if (next != null) {
-                    preload(next)
-                    if (next.state is ReaderChapter.State.Loading) {
+                    var loaded = next.state is ReaderChapter.State.Loaded
+                    for (attempt in 0 until CHAPTER_LOAD_ATTEMPTS) {
+                        if (loaded) break
+                        preload(next)
                         val state = withTimeoutOrNull(CHAPTER_LOAD_TIMEOUT_MS) {
-                            next.stateFlow.first {
-                                it is ReaderChapter.State.Loaded || it is ReaderChapter.State.Error
-                            }
+                            next.stateFlow.first { it is ReaderChapter.State.Loaded }
                         }
-                        if (state !is ReaderChapter.State.Loaded) return@launch
+                        loaded = state is ReaderChapter.State.Loaded
+                        if (!loaded && attempt + 1 < CHAPTER_LOAD_ATTEMPTS) {
+                            delay(CHAPTER_RETRY_DELAY_MS * (attempt + 1))
+                        }
                     }
-                    if (next.state is ReaderChapter.State.Loaded) {
-                        load(next, 0, inNext = true)?.let { work.send(it) }
+                    if (!loaded) {
+                        throw IllegalStateException("The next chapter did not load after bounded retries; later chapters were not advanced.")
                     }
+                    load(next, 0, inNext = true)?.let { work.send(it) }
                 }'''
 new_next = '''                val next = request.next
                 if (next != null) {
@@ -234,25 +249,33 @@ new_next = '''                val next = request.next
                 }'''
 lookahead = once(lookahead, old_next, new_next, "Wait for the next chapter to load")
 old_load = '''        } catch (error: Throwable) {
-            logcat(LogPriority.WARN, error) { "Could not load an upcoming page" }
-            null
+            logcat(LogPriority.WARN, error) { "Could not load an upcoming page; stopping in order rather than skipping it" }
+            throw error
         }
     }
 
     private suspend fun awaitReady(page: ReaderPage): Boolean {
         if (page.status == eu.kanade.tachiyomi.source.model.Page.State.Ready) return true
-        val loader = page.chapter.pageLoader ?: return false
-        return coroutineScope {
-            val loading = launch { loader.loadPage(page) }
-            val state = withTimeoutOrNull(LOAD_TIMEOUT_MS) {
-                page.statusFlow.first {
-                    it == eu.kanade.tachiyomi.source.model.Page.State.Ready ||
-                        it is eu.kanade.tachiyomi.source.model.Page.State.Error
+        val loader = page.chapter.pageLoader
+            ?: throw IllegalStateException("No page loader is available for page \${page.index}.")
+        repeat(PAGE_LOAD_ATTEMPTS) { attempt ->
+            val state = coroutineScope {
+                val loading = launch { loader.loadPage(page) }
+                try {
+                    withTimeoutOrNull(LOAD_TIMEOUT_MS) {
+                        page.statusFlow.first {
+                            it == eu.kanade.tachiyomi.source.model.Page.State.Ready ||
+                                it is eu.kanade.tachiyomi.source.model.Page.State.Error
+                        }
+                    }
+                } finally {
+                    loading.cancelAndJoin()
                 }
             }
-            loading.cancel()
-            state == eu.kanade.tachiyomi.source.model.Page.State.Ready
+            if (state == eu.kanade.tachiyomi.source.model.Page.State.Ready) return true
+            if (attempt + 1 < PAGE_LOAD_ATTEMPTS) delay(PAGE_RETRY_DELAY_MS * (attempt + 1))
         }
+        throw IllegalStateException("Page \${page.index} did not become ready after bounded retries; later pages were not advanced.")
     }'''
 new_load = '''        } catch (error: Throwable) {
             logcat(LogPriority.WARN, error) { "Could not load an upcoming page; stopping in order rather than skipping it" }
@@ -260,6 +283,17 @@ new_load = '''        } catch (error: Throwable) {
         }
     }
 
+    private suspend fun readAccuratelyWithRetries(target: Target): Outcome {
+        var last = Outcome(null, false, false)
+        repeat(LookaheadPagePolicy.ACCURATE_RETRY_ATTEMPTS) { attempt ->
+            last = read(target, ACCURATE_LEVEL, final = true, quick = false)
+            if (last.completed) return last
+            if (attempt + 1 < LookaheadPagePolicy.ACCURATE_RETRY_ATTEMPTS) {
+                delay(LookaheadPagePolicy.ACCURATE_RETRY_DELAY_MS * (attempt + 1))
+            }
+        }
+        return last
+    }
     private suspend fun awaitReady(page: ReaderPage): Boolean {
         if (page.status == eu.kanade.tachiyomi.source.model.Page.State.Ready) return true
         val loader = page.chapter.pageLoader
@@ -282,9 +316,33 @@ new_load = '''        } catch (error: Throwable) {
         }
     }'''
 lookahead = once(lookahead, old_load, new_load, "Wait for each page without converting loading into completion")
-lookahead = lookahead.replace("import kotlinx.coroutines.withTimeoutOrNull\n", "")
-lookahead = lookahead.replace("        const val LOAD_TIMEOUT_MS = 20_000L\n", "")
-lookahead = lookahead.replace("        const val CHAPTER_LOAD_TIMEOUT_MS = 45_000L\n", "")
+lookahead = once(
+    lookahead,
+    """        const val QUICK_PAGES = 2
+        const val WINDOW_PAGES = 1
+        const val CHAPTER_LOAD_TIMEOUT_MS = 45_000L
+        const val LOAD_TIMEOUT_MS = 20_000L
+        const val QUICK_LEVEL = 0
+        const val ACCURATE_LEVEL = 2""",
+    """        const val QUICK_PAGES = 2
+        const val WINDOW_PAGES = 1
+        const val CHAPTER_LOAD_TIMEOUT_MS = 45_000L
+        const val LOAD_TIMEOUT_MS = 20_000L
+        const val QUICK_LEVEL = 0
+        const val ACCURATE_LEVEL = 2
+        const val PAGE_LOAD_ATTEMPTS = 3
+        const val PAGE_RETRY_DELAY_MS = 700L
+        const val CHAPTER_LOAD_ATTEMPTS = 3
+        const val CHAPTER_RETRY_DELAY_MS = 1_000L""",
+    "Add bounded page and chapter retry limits",
+)
+if "import kotlinx.coroutines.delay" not in lookahead:
+    lookahead = once(
+        lookahead,
+        "import kotlinx.coroutines.launch",
+        "import kotlinx.coroutines.launch\nimport kotlinx.coroutines.delay",
+        "Import bounded retry delay",
+    )
 write(lookahead_path, lookahead)
 
 # 4) Implement the final Ascent th3-style balloon detector. It uses a quantised 25x13
@@ -1107,25 +1165,21 @@ lookahead = once(
                     } else if (!quick && first.found != null) {
                         readStrongly.add(key)
                     }""",
-    """                    if (LookaheadPagePolicy.shouldRetryAccurately(
-                            quick, first.completed, first.blank, first.found, key in readStrongly,
-                        )
-                    ) {
-                        val accurate = read(target, ACCURATE_LEVEL, final = true, quick = false)
+    """                    val requiresAccurate = LookaheadPagePolicy.shouldRetryAccurately(
+                        quick, first.completed, first.blank, first.found, key in readStrongly,
+                    )
+                    if (requiresAccurate || !first.completed) {
+                        val accurate = readAccuratelyWithRetries(target)
                         if (accurate.completed) {
                             readStrongly.add(key)
                         } else {
-                            logcat(LogPriority.WARN) { "Lookahead stopped at incomplete page \${target.index}; later pages remain queued for a future resume." }
+                            logcat(LogPriority.WARN) { "Lookahead stopped at incomplete page \${target.index} after bounded retries; later pages remain queued." }
                             producer.cancel()
                             break
                         }
-                    } else if (!first.completed) {
-                        logcat(LogPriority.WARN) { "Lookahead stopped at incomplete page \${target.index}; later pages remain queued for a future resume." }
-                        producer.cancel()
-                        break
                     } else if (!quick && first.found != null) {
                         readStrongly.add(key)
-                    }""",
+                    }                    }""",
     "Never advance the chapter cursor past a page the translation service did not complete",
 )
 lookahead = once(
@@ -1171,6 +1225,9 @@ if "internal object LookaheadPagePolicy" not in progressive:
 
 /** Page-boundary policy for the serial chapter lookahead worker. */
 internal object LookaheadPagePolicy {
+    const val ACCURATE_RETRY_ATTEMPTS = 3
+    const val ACCURATE_RETRY_DELAY_MS = 700L
+
     fun shouldRetryAccurately(
         quick: Boolean,
         completed: Boolean,
@@ -1192,6 +1249,12 @@ policyTests = r'''
         LookaheadPagePolicy.shouldRetryAccurately(true, true, true, false, false) shouldBe false
         LookaheadPagePolicy.shouldRetryAccurately(false, false, false, false, false) shouldBe false
         LookaheadPagePolicy.shouldRetryAccurately(true, false, false, false, true) shouldBe false
+    }
+
+    @Test
+    fun accurateLookaheadRetriesAreBoundedAndAutomatic() {
+        LookaheadPagePolicy.ACCURATE_RETRY_ATTEMPTS shouldBe 3
+        LookaheadPagePolicy.ACCURATE_RETRY_DELAY_MS shouldBe 700L
     }
 '''
 if "lookaheadRetriesAnIncompleteScoutAndNeverTreatsItAsACompletedPage" not in tests:
