@@ -190,6 +190,95 @@ addition = r'''
 value = add_before_final_brace(value, addition, "Add context-aware numeric lookalike repair")
 write(path, value)
 
+# 5b) Aggregate confidence across the lines of one bubble. The weakest short line
+# must not veto a much longer, clearly recognised sentence.
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMath.kt"
+value = read(path)
+value = once(
+    value,
+    "TextBlock(box, text, confidence = ordered.mapNotNull { it.confidence }.minOrNull(), angle = angle, corners = outline)",
+    "TextBlock(box, text, confidence = aggregateConfidence(ordered), angle = angle, corners = outline)",
+    "Use weighted confidence when merging stacked speech lines",
+)
+value = once(
+    value,
+    "TextBlock(bounds, text.toString(), confidence = ordered.mapNotNull { it.confidence }.minOrNull(), angle = angle, corners = outline)",
+    "TextBlock(bounds, text.toString(), confidence = aggregateConfidence(ordered), angle = angle, corners = outline)",
+    "Use weighted confidence when merging adjacent word fragments",
+)
+value = once(
+    value,
+    "confidence = ordered.mapNotNull { it.confidence }.minOrNull(),",
+    "confidence = aggregateTextConfidence(ordered.map { it.text to it.confidence }),",
+    "Use weighted confidence for merged vertical columns",
+)
+value = once(
+    value,
+    "confidence = ordered.mapNotNull { it.confidence }.minOrNull(),",
+    "confidence = aggregateConfidence(ordered),",
+    "Use weighted confidence for vertical line fragments",
+)
+helper = """    /** A speech block uses all recognised lines; a tiny weak line cannot veto the whole bubble. */
+    internal fun aggregateConfidence(blocks: List<TextBlock>): Float? =
+        aggregateTextConfidence(blocks.map { it.text to it.confidence })
+
+    /** Confidence is weighted by alphanumeric content, not by the number of OCR boxes. */
+    internal fun aggregateTextConfidence(lines: List<Pair<String, Float?>>): Float? {
+        val known = lines.mapNotNull { (text, confidence) ->
+            confidence?.takeIf { it.isFinite() && it in 0f..1f }?.let { score ->
+                text.count(Char::isLetterOrDigit).coerceAtLeast(1).toLong() to score
+            }
+        }
+        if (known.isEmpty()) return null
+        val totalWeight = known.sumOf { it.first }
+        if (totalWeight <= 0L) return null
+        val weightedScore = known.sumOf { (weight, score) -> weight * score.toDouble() }
+        return (weightedScore / totalWeight).toFloat().coerceIn(0f, 1f)
+    }
+
+"""
+value = add_before_final_brace(value, helper, "Add weighted OCR confidence aggregation")
+write(path, value)
+
+path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt"
+value = read(path)
+value = once(
+    value,
+    "confidence = members.mapNotNull { it.confidence }.minOrNull(),",
+    "confidence = PaddleOcrMath.aggregateConfidence(members),",
+    "Use weighted confidence for caption columns",
+)
+write(path, value)
+
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMathTest.kt"
+value = read(path)
+value = add_before_final_brace(value, """    @Test
+    fun aTinyLowConfidenceLineDoesNotDiscardTheReadableRestOfOneBubble() {
+        val confidence = PaddleOcrMath.aggregateTextConfidence(
+            listOf(
+                "This is a readable sentence" to 0.92f,
+                "I" to 0.20f,
+            ),
+        )
+        (confidence!! > 0.88f) shouldBe true
+    }
+
+    @Test
+    fun confidenceOfSeveralEquallyShortLinesRemainsTheirAverage() {
+        PaddleOcrMath.aggregateTextConfidence(
+            listOf("NO" to 0.60f, "YES" to 0.80f),
+        ) shouldBe 0.72f
+    }
+
+    @Test
+    fun unknownLineConfidenceDoesNotReplaceKnownScores() {
+        PaddleOcrMath.aggregateTextConfidence(
+            listOf("Readable" to 0.90f, "Unknown" to null),
+        ) shouldBe 0.90f
+    }
+""", "Add weighted multi-line bubble confidence regressions")
+write(path, value)
+print("Weighted confidence changes added to OCR patch script.");
 # 6) Make retry requests durable and bind them to both chapter and page.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindowState.kt"
 value = read(path)
