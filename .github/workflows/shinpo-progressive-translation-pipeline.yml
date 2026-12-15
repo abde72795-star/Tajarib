@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/shinpo-progressive-translation-pipeline.yml"
       - ".github/scripts/patch_shinpo_progressive_pipeline.py"
+      - ".github/scripts/patch_shinpo_ocr_tolerance_and_retry.py"
   workflow_dispatch:
 
 permissions:
@@ -39,7 +40,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile .github/scripts/patch_shinpo_ocr_regions.py .github/scripts/patch_shinpo_progressive_pipeline.py
+          python3 -m py_compile \
+            .github/scripts/patch_shinpo_ocr_regions.py \
+            .github/scripts/patch_shinpo_progressive_pipeline.py \
+            .github/scripts/patch_shinpo_ocr_tolerance_and_retry.py
 
       - name: Apply the original OCR region accuracy patch
         shell: bash
@@ -52,6 +56,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/patch_shinpo_progressive_pipeline.py work/shinpo-source
+
+      - name: Apply OCR tolerance and reliable page retry fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/patch_shinpo_ocr_tolerance_and_retry.py work/shinpo-source
           git -C work/shinpo-source diff --check
           git -C work/shinpo-source diff --stat
 
@@ -86,21 +96,42 @@ jobs:
           expected="$RUNNER_TEMP/expected-source-files.txt"
           actual="$RUNNER_TEMP/actual-source-files.txt"
           cat > "$expected" <<'FILES'
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngine.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CleanBackground.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/LatinOcrFixer.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessor.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrTextSanitizer.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrEngine.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PaddleOcrMath.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageMetrics.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrder.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageRenderer.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageWindows.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlanner.kt
           app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindow.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindowState.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerPageHolder.kt
+          app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt
+          app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/DetectionThresholdTest.kt
+          app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/LatinOcrFixerTest.kt
+          app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrPostProcessorTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/OcrTextSanitizerTest.kt
+          app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrderTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/RegionPlannerTest.kt
           app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlannerTest.kt
           FILES
           sort -o "$expected" "$expected"
-          git status --short -- app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate | cut -c4- | sort > "$actual"
+          git status --short -- \
+            app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate \
+            app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerPageHolder.kt \
+            app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt \
+            app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate \
+            | cut -c4- | sort > "$actual"
           diff -u "$expected" "$actual"
           grep -Fq 'private val TIER_CHARS = listOf(400, 700, 1_500)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
           grep -Fq 'const val SLACK_CHARS = 0' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
@@ -108,7 +139,9 @@ jobs:
           grep -Fq 'private const val STRIP_OVERLAP = 100' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           grep -Fq 'private const val REGION_SETTLE_GUARD = 300' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           grep -Fq 'ocr_first_slice_ms=' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageMetrics.kt
-          echo "Patch scope and progressive pipeline invariants verified."
+          grep -Fq 'retryRequests' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindowState.kt
+          grep -Fq 'fun selectedPage()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrder.kt
+          echo "Patch scope and progressive OCR/retry invariants verified."
 
       - name: Compile, test and assemble arm64 preview
         working-directory: work/shinpo-source
