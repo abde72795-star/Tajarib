@@ -753,13 +753,12 @@ new_early = r'''    private suspend fun translateWhileReading(
                     ) ?: break
                     val selectedIndexes = context.indices
                     val selectedTexts = selectedIndexes.map { texts[it] }
-                    val blocks = selectedIndexes.map { index ->
-                        val block = run[index]
-                        val stableId = block.id.ifBlank {
-                            listOf(block.box.left, block.box.top, block.box.right, block.box.bottom)
-                                .joinToString(":")
-                        }
-                        block.copy(id = "early:" + stableId)
+                    val blocks = selectedIndexes.mapIndexed { index, runIndex ->
+                        val block = run[runIndex]
+                        block.copy(
+                            id = "early:" + (early.texts.size + index),
+                            readingOrder = early.texts.size + index,
+                        )
                     }
                     var newlyRendered = 0
                     val outcome = translateAll(
