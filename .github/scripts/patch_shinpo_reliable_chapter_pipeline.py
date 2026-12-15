@@ -736,7 +736,7 @@ service = once(service, "    private fun groupLines(bitmap: Bitmap, lines: List<
 
     private fun groupLines(bitmap: Bitmap, lines: List<TextBlock>): List<TextBlock> {""",
     "Keep th3 ownership stable across progressive OCR slices")
-service = once(service, "val bubbleSession = BubbleRegionDetector.Session(bitmap)", "val bubbleSession = bubbleSession(bitmap)", "Reuse one workspace for the decoded page")
+service = once(service, "val bubbleSession = BubbleRegionDetector.Session(bitmap)", "val pageBubbleSession = bubbleSession(bitmap)", "Reuse one workspace for the decoded page")
 write(service_path, service)
 
 # A blank page or an accurately confirmed no-text page is complete original content, not a failure.
@@ -890,6 +890,19 @@ detector = detector.replace(
     "private fun largestInscribedRectangle(mask: ByteArray, width: Int, height: Int): Bounds {",
 )
 detector = detector.replace("var best = Rect()", "var best = Bounds(0, 0, 0, 0)")
+detector = detector.replace(
+    "return Detection(Rect(scaled), Rect(scaled), null, 1f, 1f, reusedOwner = true)",
+    "return Detection(owned.first, owned.second, null, 1f, 1f, reusedOwner = true)",
+)
+detector = detector.replace("private fun rejected(box: Rect,", "private fun rejected(box: Bounds,")
+detector = detector.replace(
+    "Rect(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor)",
+    "Bounds(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor)",
+)
+detector = detector.replace(
+    "best = Rect(left, y - h + 1, x, y + 1)",
+    "best = Bounds(left, y - h + 1, x, y + 1)",
+)
 renderer = renderer[:start] + detector + renderer[end:]
 write(renderer_path, renderer)
 
