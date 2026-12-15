@@ -719,7 +719,7 @@ renderer = once(renderer, "if (mask[index].toInt() != 0 || outside[index].toInt(
 renderer = once(renderer, "for (i in mask.indices) {\n                if (mask[i].toInt() == 0 && outside[i].toInt() == 0) {\n                    mask[i] = 1\n                    filled++\n                }\n            }",
                 "for (i in 0 until maskSize) {\n                when (mask[i].toInt()) {\n                    0 -> { mask[i] = 1; filled++ }\n                    2 -> mask[i] = 0\n                }\n            }",
                 "Fill only holes; clear outside pixels before inscribed bounds")
-renderer = once(renderer, "for (i in mask.indices) {\n                if (mask[i].toInt() != 0) owners[(top + i / regionWidth) * width + left + i % regionWidth] = ownerId\n            }\n            ownerBounds[ownerId] = Rect(region)\n            return Detection(toOriginal(region), toOriginal(inner), null, fillRatio, coverage.toFloat())",
+renderer = once(renderer, "for (i in mask.indices) {\n                if (mask[i].toInt() != 0) owners[(top + i / regionWidth) * width + left + i % regionWidth] = ownerId\n            }\n            ownerBounds[ownerId] = Rect(region) to Rect(inner)\n            return Detection(toOriginal(region), toOriginal(inner), null, fillRatio, coverage.toFloat())",
                 "for (i in 0 until maskSize) {\n                if (mask[i].toInt() == 1) owners[(top + i / regionWidth) * width + left + i % regionWidth] = ownerId\n            }\n            ownerBounds[ownerId] = Rect(region) to Rect(inner)\n            val result = Detection(toOriginal(region), toOriginal(inner), null, fillRatio, coverage.toFloat())\n            mask.fill(0, 0, maskSize)\n            return result",
                 "Persist actual flood component ownership and clear scratch memory")
 write(renderer_path, renderer)
@@ -837,8 +837,10 @@ detector = detector.replace(
     "internal fun detectPixels(pixels: IntArray, width: Int, height: Int, textBox: Rect): Detection =",
     "internal fun detectPixels(pixels: IntArray, width: Int, height: Int, textBox: Bounds): Detection =",
 )
-detector = detector.replace("private val ownerBounds = HashMap<Int, Pair<Rect, Rect>>()",
-                            "private val ownerBounds = HashMap<Int, Pair<Bounds, Bounds>>()")
+detector = detector.replace(
+    "private val ownerBounds = HashMap<Int, Pair<Rect, Rect>>()",
+    "private val ownerBounds = HashMap<Int, Pair<Bounds, Bounds>>()",
+)
 detector = detector.replace("fun detect(input: Rect): Detection", "fun detect(input: Bounds): Detection")
 detector = once(
     detector,
@@ -847,20 +849,26 @@ detector = once(
     "Use JVM-safe bounds in flood fill",
 )
 detector = detector.replace(
-    "return Detection(toOriginal(owned.first), toOriginal(owned.second), null, 1f, 1f, reusedOwner = true)",
-    "return Detection(owned.first, owned.second, null, 1f, 1f, reusedOwner = true)",
-)
-detector = detector.replace(
     "val background = Color.rgb(\n                dominant.value.red / dominant.value.count,\n                dominant.value.green / dominant.value.count,\n                dominant.value.blue / dominant.value.count,\n            )",
     "val background = (0xFF shl 24) or\n                ((dominant.value.red / dominant.value.count) shl 16) or\n                ((dominant.value.green / dominant.value.count) shl 8) or\n                (dominant.value.blue / dominant.value.count)",
 )
 detector = detector.replace("val region = Rect(left, top, right, bottom)", "val region = Bounds(left, top, right, bottom)")
-detector = detector.replace("val inner = Rect(\n                left + innerLocal.left,", "val inner = Bounds(\n                left + innerLocal.left,")
-detector = detector.replace("private fun toOriginal(rect: Rect): Rect = Rect(", "private fun toOriginal(rect: Bounds): Bounds = Bounds(")
-detector = detector.replace("Detection(\n                Rect(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),\n                Rect(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),",
-                            "Detection(\n                Bounds(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),\n                Bounds(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),")
-detector = detector.replace("private fun largestInscribedRectangle(mask: ByteArray, width: Int, height: Int): Rect {",
-                            "private fun largestInscribedRectangle(mask: ByteArray, width: Int, height: Int): Bounds {")
+detector = detector.replace(
+    "val inner = Rect(\n                left + innerLocal.left,",
+    "val inner = Bounds(\n                left + innerLocal.left,",
+)
+detector = detector.replace(
+    "private fun toOriginal(rect: Rect): Rect = Rect(",
+    "private fun toOriginal(rect: Bounds): Bounds = Bounds(",
+)
+detector = detector.replace(
+    "Detection(\n                Rect(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),\n                Rect(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),",
+    "Detection(\n                Bounds(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),\n                Bounds(box.left * factor, box.top * factor, box.right * factor, box.bottom * factor),",
+)
+detector = detector.replace(
+    "private fun largestInscribedRectangle(mask: ByteArray, width: Int, height: Int): Rect {",
+    "private fun largestInscribedRectangle(mask: ByteArray, width: Int, height: Int): Bounds {",
+)
 detector = detector.replace("var best = Rect()", "var best = Bounds(0, 0, 0, 0)")
 renderer = renderer[:start] + detector + renderer[end:]
 write(renderer_path, renderer)
