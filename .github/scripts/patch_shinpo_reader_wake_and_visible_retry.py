@@ -340,7 +340,7 @@ value = once(
         if (script == Script.LATIN) {
             val letters = text.count(Char::isLetter)
             val confidence = line.confidence
-            val wordCount = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+            val wordCount = text.trim().split(Regex("\\\\s+")).count { it.isNotBlank() }
             val shortWordOrPhrase = (letters in 2..12 && !text.any(Char::isWhitespace)) ||
                 (letters in 2..6 && wordCount == 2)
             if (shortWordOrPhrase &&
