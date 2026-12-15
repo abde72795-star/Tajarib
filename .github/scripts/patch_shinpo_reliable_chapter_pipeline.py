@@ -683,6 +683,120 @@ renderer = between(
 )
 write(renderer_path, renderer)
 
+# 4b) Reuse the Ascent detector and classify confirmed empty pages as completed results.
+renderer = read(renderer_path)
+renderer = once(renderer, "fun detect(textBox: Rect): Rect = detectDetailed(textBox).bounds",
+                "fun detect(textBox: Rect): Rect = detectDetailed(textBox).inscribed",
+                "Use the Ascent inscribed rectangle for speech-region grouping")
+renderer = once(renderer, "private val ownerBounds = HashMap<Int, Rect>()",
+                "private val ownerBounds = HashMap<Int, Pair<Rect, Rect>>()",
+                "Keep outer and inscribed regions for ownership reuse")
+renderer = once(renderer,
+    """val region = ownerBounds[ownerId]
+                if (region != null) {
+                    val scaled = toOriginal(region)
+                    return Detection(Rect(scaled), Rect(scaled), null, 1f, 1f, reusedOwner = true)
+                }""",
+    """val owned = ownerBounds[ownerId]
+                if (owned != null) return Detection(toOriginal(owned.first), toOriginal(owned.second), null, 1f, 1f, reusedOwner = true)""",
+    "Reuse stored outer and inner bubble bounds")
+renderer = once(renderer, "ownerBounds[ownerId] = Rect(region)",
+                "ownerBounds[ownerId] = Rect(region) to Rect(inner)",
+                "Retain both accepted bubble bounds")
+renderer = once(renderer, "private val owners = IntArray(pixels.size)\n        private val visited = IntArray(pixels.size)",
+                "private val owners = IntArray(pixels.size)\n        private val visited = IntArray(pixels.size)\n        private val floodQueue = IntArray(pixels.size)\n        private val workMask = ByteArray(pixels.size)",
+                "Reuse flood queue and mask per page")
+renderer = once(renderer, "        fun detect(input: Rect): Detection {",
+                "        @Synchronized\n        fun detect(input: Rect): Detection {",
+                "Serialize access to the page owner map")
+renderer = once(renderer, "val queue = IntArray(pixels.size)", "val queue = floodQueue", "Reuse flood queue")
+renderer = once(renderer, "val mask = ByteArray(regionArea.toInt())", "val mask = workMask\n            val maskSize = regionArea.toInt()\n            mask.fill(0, 0, maskSize)", "Reuse page component mask")
+renderer = once(renderer, "val outside = ByteArray(mask.size)\n            val holeQueue = IntArray(mask.size)",
+                "val holeQueue = queue", "Reuse the flood queue for hole filling")
+renderer = once(renderer, "if (mask[index].toInt() != 0 || outside[index].toInt() != 0) return\n                outside[index] = 1",
+                "if (mask[index].toInt() != 0) return\n                mask[index] = 2",
+                "Track outside background in reusable mask")
+renderer = once(renderer, "for (i in mask.indices) {\n                if (mask[i].toInt() == 0 && outside[i].toInt() == 0) {\n                    mask[i] = 1\n                    filled++\n                }\n            }",
+                "for (i in 0 until maskSize) {\n                when (mask[i].toInt()) {\n                    0 -> { mask[i] = 1; filled++ }\n                    2 -> mask[i] = 0\n                }\n            }",
+                "Fill only holes; clear outside pixels before inscribed bounds")
+renderer = once(renderer, "for (i in mask.indices) {\n                if (mask[i].toInt() != 0) owners[(top + i / regionWidth) * width + left + i % regionWidth] = ownerId\n            }\n            ownerBounds[ownerId] = Rect(region)\n            return Detection(toOriginal(region), toOriginal(inner), null, fillRatio, coverage.toFloat())",
+                "for (i in 0 until maskSize) {\n                if (mask[i].toInt() == 1) owners[(top + i / regionWidth) * width + left + i % regionWidth] = ownerId\n            }\n            ownerBounds[ownerId] = Rect(region) to Rect(inner)\n            val result = Detection(toOriginal(region), toOriginal(inner), null, fillRatio, coverage.toFloat())\n            mask.fill(0, 0, maskSize)\n            return result",
+                "Persist actual flood component ownership and clear scratch memory")
+write(renderer_path, renderer)
+
+service = read(service_path)
+if "import java.util.WeakHashMap" not in service:
+    service = once(service, "import java.util.concurrent.ConcurrentHashMap", "import java.util.WeakHashMap\nimport java.util.concurrent.ConcurrentHashMap", "Import weak bitmap session cache")
+service = once(service, "    private fun groupLines(bitmap: Bitmap, lines: List<TextBlock>): List<TextBlock> {",
+    """    private val bubbleSessions = WeakHashMap<Bitmap, BubbleRegionDetector.Session>()
+
+    private fun bubbleSession(bitmap: Bitmap): BubbleRegionDetector.Session = synchronized(bubbleSessions) {
+        bubbleSessions.getOrPut(bitmap) { BubbleRegionDetector.Session(bitmap) }
+    }
+
+    private fun groupLines(bitmap: Bitmap, lines: List<TextBlock>): List<TextBlock> {""",
+    "Keep th3 ownership stable across progressive OCR slices")
+service = once(service, "val bubbleSession = BubbleRegionDetector.Session(bitmap)", "val bubbleSession = bubbleSession(bitmap)", "Reuse one workspace for the decoded page")
+write(service_path, service)
+
+# A blank page or an accurately confirmed no-text page is complete original content, not a failure.
+service = read(service_path)
+service = once(service,
+    """        if (!forceRetranslate && manual.isEmpty() && imageHash in blankPages) {
+            scan?.onBlank?.invoke()
+            scan?.onRecognised?.invoke(false)
+            if (publishStatus) _status.value = Status.Idle
+            return null
+        }""",
+    """        if (!forceRetranslate && manual.isEmpty() && imageHash in blankPages) {
+            scan?.onBlank?.invoke()
+            scan?.onRecognised?.invoke(false)
+            cache.put(pageKey, bytes)
+            readyPages[readyKey] = pageKey
+            if (publishStatus) _status.value = Status.Done(cached = false)
+            return bytes
+        }""",
+    "Complete cached blank pages without retry loops")
+service = once(service,
+    """                    scan?.onRecognised?.invoke(false)
+                    if (publishStatus) _status.value = Status.Idle
+                    return@withLock null
+                }
+                // KMK -->
+                // OpenCV-side page analysis""",
+    """                    scan?.onRecognised?.invoke(false)
+                    cache.put(pageKey, bytes)
+                    readyPages[readyKey] = pageKey
+                    if (publishStatus) _status.value = Status.Done(cached = false)
+                    return@withLock bytes
+                }
+                // KMK -->
+                // OpenCV-side page analysis""",
+    "Complete blank decoded pages in the reader")
+service = once(service,
+    """                        if ((!quickPage && scan == null) || scan?.final == true || (scan == null && accurateFullPageRetryAttempted)) {
+                            noTextPages.add(blocksKey)
+                        }
+                        if (publishStatus) _status.value = Status.Idle
+                        return@withLock null""",
+    """                        val confirmedNoText = (!quickPage && scan == null) || scan?.final == true ||
+                            (scan == null && accurateFullPageRetryAttempted)
+                        if (confirmedNoText) {
+                            noTextPages.add(blocksKey)
+                            cache.put(pageKey, bytes)
+                            readyPages[readyKey] = pageKey
+                            if (publishStatus) _status.value = Status.Done(cached = false)
+                            return@withLock bytes
+                        }
+                        if (publishStatus) _status.value = Status.Idle
+                        return@withLock null""",
+    "Only mark confirmed no-text OCR results complete")
+write(service_path, service)
+
+ui_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt"
+ui = read(ui_path)
+ui = once(ui, "الدفعات: 400 حرف، ثم 700، ثم 1500", "الدفعات: 400 حرف، ثم 700، ثم 700", "Align the visible batch limits")
+write(ui_path, ui)
 # 5) Focused regression tests for the independent page-completion gate, strict batch floor,
 #    and accepted bubble detector. Existing OCR and rendering tests remain intact.
 progressive_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt"
