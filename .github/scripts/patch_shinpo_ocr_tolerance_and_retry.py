@@ -559,7 +559,7 @@ if "import eu.kanade.tachiyomi.ui.reader.translate.PageOrder" not in value:
     value = once(
         value,
         "import eu.kanade.tachiyomi.ui.reader.translate.PageTranslationService",
-        "import eu.kanade.tachiyomi.ui.reader.translate.PageOrder\\nimport eu.kanade.tachiyomi.ui.reader.translate.PageTranslationService",
+        "import eu.kanade.tachiyomi.ui.reader.translate.PageOrder\nimport eu.kanade.tachiyomi.ui.reader.translate.PageTranslationService",
         "Import stable page identity into reader toolbar",
     )
 old_retry_call = "TranslationWindowState.requestRetry((currentPage - 1).coerceAtLeast(0))"
