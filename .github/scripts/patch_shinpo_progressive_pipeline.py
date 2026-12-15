@@ -365,38 +365,39 @@ internal object BubbleContextPlanner {
         val sortedComponents = components.values.sortedBy { component -> component.minOf { it.index } }
         val maxChars = if (batchNumber <= 0) FIRST_CONTEXT_MAX_CHARS else LATER_CONTEXT_MAX_CHARS
 
-        for (component in sortedComponents) {
-            val componentChars = component.sumOf { it.text.length }
-            if (!flushPending && componentChars < MIN_CONTEXT_CHARS &&
-                component.size < FALLBACK_CONTEXT_BUBBLES
-            ) continue
+        // A 100+ character context always outranks a short four-bubble fallback elsewhere.
+        val component = sortedComponents.firstOrNull {
+            it.sumOf { bubble -> bubble.text.length } >= MIN_CONTEXT_CHARS
+        } ?: sortedComponents.firstOrNull {
+            it.size >= FALLBACK_CONTEXT_BUBBLES
+        } ?: if (flushPending) sortedComponents.firstOrNull() else null
+            ?: return null
+        val componentChars = component.sumOf { it.text.length }
 
-            val selected = ArrayList<Bubble>()
-            var selectedChars = 0
-            val fallbackFour = !flushPending &&
-                componentChars < MIN_CONTEXT_CHARS &&
-                component.size >= FALLBACK_CONTEXT_BUBBLES
-            val itemLimit = if (fallbackFour) FALLBACK_CONTEXT_BUBBLES else MAX_CONTEXT_ITEMS
-            for (bubble in component) {
-                if (selected.size >= itemLimit) break
-                if (selected.isNotEmpty() && selectedChars + bubble.text.length > maxChars) break
-                selected += bubble
-                selectedChars += bubble.text.length
-            }
-            if (selected.isEmpty()) continue
-
-            if (!flushPending && selectedChars < MIN_CONTEXT_CHARS &&
-                selected.size < FALLBACK_CONTEXT_BUBBLES
-            ) {
-                val trigger = component.drop(selected.size).firstOrNull {
-                    it.text.length >= MIN_CONTEXT_CHARS
-                }
-                if (trigger != null) return Context(listOf(trigger.index), trigger.text.length)
-                continue
-            }
-            return Context(selected.map { it.index }, selectedChars)
+        val selected = ArrayList<Bubble>()
+        var selectedChars = 0
+        val fallbackFour = !flushPending &&
+            componentChars < MIN_CONTEXT_CHARS &&
+            component.size >= FALLBACK_CONTEXT_BUBBLES
+        val itemLimit = if (fallbackFour) FALLBACK_CONTEXT_BUBBLES else MAX_CONTEXT_ITEMS
+        for (bubble in component) {
+            if (selected.size >= itemLimit) break
+            if (selected.isNotEmpty() && selectedChars + bubble.text.length > maxChars) break
+            selected += bubble
+            selectedChars += bubble.text.length
         }
-        return null
+        if (selected.isEmpty()) return null
+
+        if (!flushPending && selectedChars < MIN_CONTEXT_CHARS &&
+            selected.size < FALLBACK_CONTEXT_BUBBLES
+        ) {
+            val trigger = component.drop(selected.size).firstOrNull {
+                it.text.length >= MIN_CONTEXT_CHARS
+            }
+            if (trigger != null) return Context(listOf(trigger.index), trigger.text.length)
+            return null
+        }
+        return Context(selected.map { it.index }, selectedChars)
     }
 
     private fun spatialGapLimit(bubbles: List<Bubble>): Int {
@@ -497,6 +498,19 @@ class BubbleContextPlannerTest {
         )
         result?.indices shouldBe listOf(1)
         result?.characterCount shouldBe 150
+    }
+
+    @Test fun aHundredCharacterContextOutranksAnEarlierFourBubbleFallback() {
+        val bubbles = listOf(
+            bubble(0, 10, y = 0),
+            bubble(1, 10, y = 50),
+            bubble(2, 10, y = 100),
+            bubble(3, 10, y = 150),
+            bubble(4, 200, y = 500),
+        )
+        val result = BubbleContextPlanner.nextContext(bubbles, 0)
+        result?.indices shouldBe listOf(4)
+        result?.characterCount shouldBe 200
     }
 
     @Test fun finalPageFlushesAContextBelowTheNormalMinimum() {
