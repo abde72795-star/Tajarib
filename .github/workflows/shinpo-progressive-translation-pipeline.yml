@@ -176,10 +176,13 @@ jobs:
             app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate \
             | cut -c4- | sort > "$actual"
           diff -u "$expected" "$actual"
-          grep -Fq 'private val TIER_CHARS = listOf(400, 700)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
-          grep -Fq 'الدفعات: 400 حرف، ثم 700، ثم 700' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt
-          grep -Fq 'const val MAX_CHARS = 700' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
-          grep -Fq 'MIN_DISPATCH_CHARS = 100' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt
+          # Protect the original three-tier schedule; this patch must not rewrite batching.
+          grep -Fq 'private val TIER_CHARS = listOf(400, 700, 1_500)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          grep -Fq 'الدفعات: 400 حرف، ثم 700، ثم 1500' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt
+          grep -Fq 'const val MAX_CHARS = 1_500' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          grep -Fq 'const val SLACK_CHARS = 0' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationBatchPlanner.kt
+          grep -Fq 'flushPartial = true' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
+          grep -Fq 'batches.size > 1 || flushPartial' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReading.kt
           grep -Fq 'PageCompletion.isComplete' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
           grep -Fq 'activeJob?.join()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLookahead.kt
           grep -Fq 'BubbleRegionDetector.Session(bitmap, maxOcrRegionPixels)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt
