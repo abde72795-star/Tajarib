@@ -171,6 +171,9 @@ jobs:
           grep -Fq 'visibleImageFractions()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt
           grep -Fq 'SHORT_LATIN_CONFIDENCE = 0.55f' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt
           grep -Fq 'recognitionLanguage(sourceLanguage, mlKitBlocks)' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/AscentAutoOcrEngine.kt
+          grep -Fq 'latin >= 2' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/OcrLanguageProfiles.kt
+          grep -Fq 'fun isLatinDialogueFragment' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/TranslationLanguageGate.kt
+          grep -Fq 'hasStandaloneDialogueWord' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/CloserLook.kt
           grep -Fq 'PageOrder.selectedPage()?.let' app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
           ! grep -Fq 'requestRetry((currentPage - 1)' app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt
           grep -Fq 'fun selectedPage()' app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrder.kt
