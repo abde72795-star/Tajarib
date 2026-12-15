@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: shinpo-progressive-translation-pipeline
+  group: shinpo-progressive-translation-pipeline-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
