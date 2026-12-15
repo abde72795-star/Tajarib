@@ -85,7 +85,7 @@ service = once(
 service = once(
     service,
     "BubbleRegionDetector.detect(bitmap, block.box)",
-    "bubbleSession.detect(block.box)",
+    "pageBubbleSession.detect(block.box)",
     "Use the shared page-level bubble session",
 )
 write(service_path, service)
