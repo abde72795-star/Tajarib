@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - shinpo/progressive-translation-pipeline
+      - shinpo/reader-wake-visible-retry
     paths:
       - ".github/workflows/shinpo-progressive-translation-pipeline.yml"
       - ".github/scripts/patch_shinpo_progressive_pipeline.py"
