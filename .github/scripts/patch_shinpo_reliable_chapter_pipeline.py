@@ -238,7 +238,9 @@ new_next = '''                val next = request.next
                         if (loaded) break
                         runCatching { preload(next) }
                         val state = withTimeoutOrNull(CHAPTER_LOAD_TIMEOUT_MS) {
-                            next.stateFlow.first { it is ReaderChapter.State.Loaded }
+                            next.stateFlow.first {
+                                it is ReaderChapter.State.Loaded || it is ReaderChapter.State.Error
+                            }
                         }
                         loaded = state is ReaderChapter.State.Loaded
                         if (!loaded && attempt + 1 < CHAPTER_LOAD_ATTEMPTS) {
@@ -308,8 +310,7 @@ new_load = '''        } catch (error: Throwable) {
                 try {
                     withTimeoutOrNull(LOAD_TIMEOUT_MS) {
                         page.statusFlow.first {
-                            it == eu.kanade.tachiyomi.source.model.Page.State.Ready ||
-                                it is eu.kanade.tachiyomi.source.model.Page.State.Error
+                            it == eu.kanade.tachiyomi.source.model.Page.State.Ready
                         }
                     }
                 } finally {
@@ -1185,7 +1186,6 @@ lookahead = once(
                         }
                     } else if (!quick && first.found != null) {
                         readStrongly.add(key)
-                    }
                     }""",
     "Never advance the chapter cursor past a page the translation service did not complete",
 )
@@ -1296,6 +1296,12 @@ print("Added bounded Fast-mode recovery, adaptive th3 memory sizing, and strict 
 progressive_test_path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/ProgressiveReadingTest.kt"
 tests = read(progressive_test_path)
 test_block = r'''
+    @Test
+    fun accurateLookaheadRetryPolicyHasAThreeAttemptBound() {
+        LookaheadPagePolicy.ACCURATE_RETRY_ATTEMPTS shouldBe 3
+        LookaheadPagePolicy.ACCURATE_RETRY_DELAY_MS shouldBe 700L
+    }
+
     @Test
     fun pageCompletionRequiresOcrTranslationAndRenderingIndependently() {
         PageCompletion.isComplete(true, true, true) shouldBe true
