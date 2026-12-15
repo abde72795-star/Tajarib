@@ -563,5 +563,5 @@ value = add_before_final_brace(value, """    @Test
 write(path, value)
 
 print("OCR tolerance and retry-queue patch applied.")
-print("Updated: confidence/geometry floors, short numeric second-look, contextual IS repair, durable chapter+page retry queue and active popup control.")
+print("Updated: confidence/geometry floors, short numeric second-look, weighted bubble confidence, durable chapter+page retry queue and active popup control.")
 print("Preserved: source bubble boxes, per-bubble result mapping, translation batch tiers and background erase/render implementation.")
