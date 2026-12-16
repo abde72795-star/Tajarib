@@ -582,25 +582,7 @@ if value.count(call) != 2:
 value = value.replace(call, "TranslationWindowState.requestRetry(chapterId, pageIndex, includeVisible = true)")
 write(path, value)
 
-for path in [
-    "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationExperienceWindow.kt",
-    "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/ui/TranslationWindow.kt",
-]:
-    value = read(path)
-    call = "TranslationWindowState.requestRetry(chapterId, pageIndex)"
-    if call not in value:
-        raise SystemExit(f"{path}: visible retry call not found")
-    value = value.replace(call, "TranslationWindowState.requestRetry(chapterId, pageIndex, includeVisible = true)")
-    if path.endswith("TranslationExperienceWindow.kt"):
-        value = value.replace(
-            "else -> \"إعادة فحص وترجمة الصفحة الحالية\"",
-            "else -> \"إعادة فحص الصفحة وما يظهر على الشاشة\"",
-        )
-        value = value.replace(
-            "يعيد قراءة الصفحة الحالية بالمستوى الدقيق ويتجاوز كاش نتيجة الصفحة؛ يمكن الضغط مرة أخرى لطلب إعادة جديدة.",
-            "يعيد قراءة الصفحة الحالية والمناطق الظاهرة على الشاشة، ويحتفظ بالترجمات خارج الإطار المرئي.",
-        )
-    write(path, value)
+# Popup retry controls are intentionally absent; retry requests originate from reader toolbar controls only.
 
 # 6) Other visible webtoon holders join the retry request and process only their current viewport.
 path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt"
