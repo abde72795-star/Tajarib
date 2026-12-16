@@ -321,7 +321,6 @@ internal object BubbleContextPlanner {
     internal data class Context(val indices: List<Int>, val characterCount: Int)
 
     const val MIN_CONTEXT_CHARS = 100
-    const val FALLBACK_CONTEXT_BUBBLES = 4
     private const val FIRST_CONTEXT_MAX_CHARS = 400
     private const val LATER_CONTEXT_MAX_CHARS = 700
     private const val MAX_CONTEXT_ITEMS = 40
@@ -384,38 +383,23 @@ internal object BubbleContextPlanner {
         val maxChars = if (batchNumber <= 0) FIRST_CONTEXT_MAX_CHARS else LATER_CONTEXT_MAX_CHARS
 
         // A 100+ character context always outranks a short four-bubble fallback elsewhere.
-        val component = (
-            sortedComponents.firstOrNull {
-                it.sumOf { bubble -> bubble.text.length } >= MIN_CONTEXT_CHARS
-            } ?: sortedComponents.firstOrNull {
-                it.size >= FALLBACK_CONTEXT_BUBBLES
-            } ?: if (flushPending) sortedComponents.firstOrNull() else null
-        ) ?: return null
-        val componentChars = component.sumOf { it.text.length }
+        val component = sortedComponents.firstOrNull {
+            it.sumOf { bubble -> bubble.text.length } >= MIN_CONTEXT_CHARS
+        } ?: if (flushPending) sortedComponents.firstOrNull() else null
+            ?: return null
 
         val selected = ArrayList<Bubble>()
         var selectedChars = 0
-        val fallbackFour = !flushPending &&
-            componentChars < MIN_CONTEXT_CHARS &&
-            component.size >= FALLBACK_CONTEXT_BUBBLES
-        val itemLimit = if (fallbackFour) FALLBACK_CONTEXT_BUBBLES else MAX_CONTEXT_ITEMS
         for (bubble in component) {
-            if (selected.size >= itemLimit) break
+            if (selected.size >= MAX_CONTEXT_ITEMS) break
             if (selected.isNotEmpty() && selectedChars + bubble.text.length > maxChars) break
             selected += bubble
             selectedChars += bubble.text.length
         }
         if (selected.isEmpty()) return null
-
-        if (!flushPending && selectedChars < MIN_CONTEXT_CHARS &&
-            selected.size < FALLBACK_CONTEXT_BUBBLES
-        ) {
-            val trigger = component.drop(selected.size).firstOrNull {
-                it.text.length >= MIN_CONTEXT_CHARS
-            }
-            if (trigger != null) return Context(listOf(trigger.index), trigger.text.length)
-            return null
-        }
+        // Never send a short context merely because four bubbles accumulated.
+        // Short leftovers are sent only when the caller explicitly flushes at a real boundary.
+        if (!flushPending && selectedChars < MIN_CONTEXT_CHARS) return null
         return Context(selected.map { it.index }, selectedChars)
     }
 
@@ -497,25 +481,29 @@ class BubbleContextPlannerTest {
         result?.characterCount shouldBe 110
     }
 
-    @Test fun fourNearbySmallBubblesCanUseTheFallbackContext() {
+    @Test fun fourNearbySmallBubblesRemainPendingUntilExplicitFlush() {
         val result = BubbleContextPlanner.nextContext(
             listOf(bubble(0, 10, y = 0), bubble(1, 12, y = 50),
                 bubble(2, 14, y = 100), bubble(3, 16, y = 150)), 0,
         )
-        result?.indices shouldBe listOf(0, 1, 2, 3)
-        result?.characterCount shouldBe 52
+        result shouldBe null
+        val flushed = BubbleContextPlanner.nextContext(
+            listOf(bubble(0, 10, y = 0), bubble(1, 12, y = 50),
+                bubble(2, 14, y = 100), bubble(3, 16, y = 150)), 0, flushPending = true,
+        )
+        flushed?.indices shouldBe listOf(0, 1, 2, 3)
+        flushed?.characterCount shouldBe 52
     }
 
     @Test fun oneSmallBubbleRemainsPendingUntilMoreContextArrives() {
         BubbleContextPlanner.nextContext(listOf(bubble(0, 95)), 0) shouldBe null
     }
 
-    @Test fun subHundredFallbackDoesNotSwallowMoreThanTheFirstFourBubbles() {
+    @Test fun subHundredBubbleChainsRemainPendingBeforeExplicitFlush() {
         val result = BubbleContextPlanner.nextContext(
             List(6) { bubble(it, 10, y = it * 50) }, 0,
         )
-        result?.indices shouldBe listOf(0, 1, 2, 3)
-        result?.characterCount shouldBe 40
+        result shouldBe null
     }
 
     @Test fun aDistantReadyBubbleDoesNotForceAnEarlierSmallComponentToDispatch() {
@@ -530,8 +518,7 @@ class BubbleContextPlannerTest {
         val result = BubbleContextPlanner.nextContext(
             List(8) { bubble(it, 10, y = it * 50) }, 0,
         )
-        result?.indices shouldBe listOf(0, 1, 2, 3)
-        result?.characterCount shouldBe 40
+        result shouldBe null
     }
 
     @Test fun aHundredCharacterContextOutranksAnEarlierFourBubbleFallback() {
