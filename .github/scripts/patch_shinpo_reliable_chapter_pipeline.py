@@ -1516,28 +1516,12 @@ ui = once(
     val status by PageTranslationService.status.collectAsState()""",
     "Expose diagnostic capture state in reader tools",
 )
-ui = once(
-    ui,
-    """            engines.forEach { (id, name) ->
-                DropdownMenuItem(
-                    text = { Text(if (id == selectedEngine) "✓ $name" else name) },
-                    onClick = {
-                        preferences.engine().set(id)
-                        menuExpanded = false
-                        TranslationWindowState.requestRetry((currentPage - 1).coerceAtLeast(0))
-                    },
-                )
-            }""",
-    """            engines.forEach { (id, name) ->
-                DropdownMenuItem(
-                    text = { Text(if (id == selectedEngine) "✓ $name" else name) },
-                    onClick = {
-                        preferences.engine().set(id)
-                        menuExpanded = false
-                        TranslationWindowState.requestRetry((currentPage - 1).coerceAtLeast(0))
-                    },
-                )
-            }
+menu_end = "\n            }\n        }\n    }\n}\n\n@Composable\nprivate fun TranslationFloatingButton()"
+if ui.count(menu_end) != 1:
+    raise SystemExit("Reader tools menu end anchor: expected once, found " + str(ui.count(menu_end)))
+ui = ui.replace(
+    menu_end,
+    """\n            }
             DropdownMenuItem(
                 text = {
                     Text(if (diagnosticsRecording) "إيقاف التشخيص ونسخ التقرير الكامل" else "بدء تشخيص القارئ الكامل")
@@ -1547,9 +1531,16 @@ ui = once(
                     if (diagnosticsRecording) PageTranslationService.stopDiagnostics()
                     else PageTranslationService.startDiagnostics()
                 },
-            )""",
-    "Add start/stop and full-copy diagnostic actions to reader tools",
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranslationFloatingButton()""",
+    1,
 )
+
 write(ui_path, ui)
 
 print("Added reader-tools start/stop capture with a bounded full-page diagnostic export.")
