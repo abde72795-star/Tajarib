@@ -1405,3 +1405,150 @@ source = once(
 write(path, source)
 
 print("Corrected 11 coroutine-based JUnit methods that were previously skipped during discovery.")
+
+
+# Reader-tools diagnostic session: accumulate page reports and copy the complete OCR→translation→render trace.
+service_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt"
+service = read(service_path)
+service = once(
+    service,
+    """    private val _lookaheadInProgress = MutableStateFlow(0)
+    val lookaheadInProgress: StateFlow<Int> = _lookaheadInProgress""",
+    """    private val _lookaheadInProgress = MutableStateFlow(0)
+    val lookaheadInProgress: StateFlow<Int> = _lookaheadInProgress
+
+    private val _diagnosticsRecording = MutableStateFlow(false)
+    val diagnosticsRecording: StateFlow<Boolean> = _diagnosticsRecording
+    private val diagnosticsSessionLock = Any()
+    private val diagnosticsSessionText = StringBuilder()
+    private var diagnosticsSessionTruncated = false
+
+    /** Starts a reader-wide OCR, translation, restoration and drawing report. */
+    fun startDiagnostics() {
+        val started = synchronized(diagnosticsSessionLock) {
+            if (_diagnosticsRecording.value) {
+                false
+            } else {
+                diagnosticsSessionText.setLength(0)
+                diagnosticsSessionText.append("SHINPO READER DIAGNOSTICS\\\\n")
+                diagnosticsSessionText.append("started_at=").append(System.currentTimeMillis()).append("\\\\n")
+                diagnosticsSessionTruncated = false
+                _diagnosticsRecording.value = true
+                true
+            }
+        }
+        if (!started) return
+        preferences.ocrDiagnostics().set(true)
+        analysisScope.launch {
+            withUIContext {
+                Toast.makeText(application, "بدأ تسجيل تشخيص القارئ الكامل", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** Stops the capture and copies its complete bounded report to the clipboard. */
+    fun stopDiagnostics() {
+        val report = synchronized(diagnosticsSessionLock) {
+            if (!_diagnosticsRecording.value) return
+            _diagnosticsRecording.value = false
+            diagnosticsSessionText.append("\\\\nfinished_at=").append(System.currentTimeMillis()).append("\\\\n")
+            if (diagnosticsSessionTruncated) diagnosticsSessionText.append("[REPORT TRUNCATED AT 500000 CHARACTERS]\\\\n")
+            diagnosticsSessionText.toString()
+        }
+        preferences.ocrDiagnostics().set(false)
+        analysisScope.launch { copyDiagnosticsToClipboard(report) }
+    }
+
+    private fun appendDiagnosticsToSession(report: String): Boolean = synchronized(diagnosticsSessionLock) {
+        if (!_diagnosticsRecording.value) return@synchronized false
+        if (diagnosticsSessionText.length < MAX_DIAGNOSTICS_SESSION_CHARS) {
+            diagnosticsSessionText.append("\\\\n\\\\n===== PAGE REPORT =====\\\\n")
+            val remaining = (MAX_DIAGNOSTICS_SESSION_CHARS - diagnosticsSessionText.length).coerceAtLeast(0)
+            diagnosticsSessionText.append(report.take(remaining))
+            if (report.length > remaining) diagnosticsSessionTruncated = true
+        } else {
+            diagnosticsSessionTruncated = true
+        }
+        true
+    }""",
+    "Add reader-wide diagnostics session controls",
+)
+service = once(
+    service,
+    """    private suspend fun copyDiagnostics(report: String) {
+        withUIContext {
+            val clipboard = application.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("OCR", report.take(60_000)))
+            Toast.makeText(application, "تم نسخ تقرير OCR", Toast.LENGTH_SHORT).show()
+        }
+    }""",
+    """    private suspend fun copyDiagnostics(report: String) {
+        if (appendDiagnosticsToSession(report)) return
+        copyDiagnosticsToClipboard(report)
+    }
+
+    private suspend fun copyDiagnosticsToClipboard(report: String) {
+        withUIContext {
+            val clipboard = application.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Shinpo diagnostics", report.take(MAX_DIAGNOSTICS_SESSION_CHARS)))
+            Toast.makeText(application, "تم نسخ تقرير تشخيص القارئ", Toast.LENGTH_SHORT).show()
+        }
+    }""",
+    "Accumulate diagnostics instead of overwriting the clipboard page by page",
+)
+service = once(
+    service,
+    "    private const val LOSSLESS_MAX_PIXELS = 12_000_000L // KMK",
+    "    private const val MAX_DIAGNOSTICS_SESSION_CHARS = 500_000\\n    private const val LOSSLESS_MAX_PIXELS = 12_000_000L // KMK",
+    "Bound the diagnostic session memory use",
+)
+write(service_path, service)
+
+ui_path = "app/src/main/java/eu/kanade/presentation/reader/appbars/ReaderAppBars.kt"
+ui = read(ui_path)
+ui = once(
+    ui,
+    """    val retryCompleted by TranslationWindowState.retryCompleted.collectAsState()
+    val status by PageTranslationService.status.collectAsState()""",
+    """    val retryCompleted by TranslationWindowState.retryCompleted.collectAsState()
+    val diagnosticsRecording by PageTranslationService.diagnosticsRecording.collectAsState()
+    val status by PageTranslationService.status.collectAsState()""",
+    "Expose diagnostic capture state in reader tools",
+)
+ui = once(
+    ui,
+    """            engines.forEach { (id, name) ->
+                DropdownMenuItem(
+                    text = { Text(if (id == selectedEngine) "✓ $name" else name) },
+                    onClick = {
+                        preferences.engine().set(id)
+                        menuExpanded = false
+                        TranslationWindowState.requestRetry((currentPage - 1).coerceAtLeast(0))
+                    },
+                )
+            }""",
+    """            engines.forEach { (id, name) ->
+                DropdownMenuItem(
+                    text = { Text(if (id == selectedEngine) "✓ $name" else name) },
+                    onClick = {
+                        preferences.engine().set(id)
+                        menuExpanded = false
+                        TranslationWindowState.requestRetry((currentPage - 1).coerceAtLeast(0))
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = {
+                    Text(if (diagnosticsRecording) "إيقاف التشخيص ونسخ التقرير الكامل" else "بدء تشخيص القارئ الكامل")
+                },
+                onClick = {
+                    menuExpanded = false
+                    if (diagnosticsRecording) PageTranslationService.stopDiagnostics()
+                    else PageTranslationService.startDiagnostics()
+                },
+            )""",
+    "Add start/stop and full-copy diagnostic actions to reader tools",
+)
+write(ui_path, ui)
+
+print("Added reader-tools start/stop capture with a bounded full-page diagnostic export.")
