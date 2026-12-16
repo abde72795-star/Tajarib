@@ -1430,8 +1430,8 @@ service = once(
                 false
             } else {
                 diagnosticsSessionText.setLength(0)
-                diagnosticsSessionText.append("SHINPO READER DIAGNOSTICS\\\\n")
-                diagnosticsSessionText.append("started_at=").append(System.currentTimeMillis()).append("\\\\n")
+                diagnosticsSessionText.append("SHINPO READER DIAGNOSTICS\\n")
+                diagnosticsSessionText.append("started_at=").append(System.currentTimeMillis()).append("\\n")
                 diagnosticsSessionTruncated = false
                 _diagnosticsRecording.value = true
                 true
@@ -1451,8 +1451,8 @@ service = once(
         val report = synchronized(diagnosticsSessionLock) {
             if (!_diagnosticsRecording.value) return
             _diagnosticsRecording.value = false
-            diagnosticsSessionText.append("\\\\nfinished_at=").append(System.currentTimeMillis()).append("\\\\n")
-            if (diagnosticsSessionTruncated) diagnosticsSessionText.append("[REPORT TRUNCATED AT 500000 CHARACTERS]\\\\n")
+            diagnosticsSessionText.append("\\nfinished_at=").append(System.currentTimeMillis()).append("\\n")
+            if (diagnosticsSessionTruncated) diagnosticsSessionText.append("[REPORT TRUNCATED AT 500000 CHARACTERS]\\n")
             diagnosticsSessionText.toString()
         }
         preferences.ocrDiagnostics().set(false)
@@ -1462,7 +1462,7 @@ service = once(
     private fun appendDiagnosticsToSession(report: String): Boolean = synchronized(diagnosticsSessionLock) {
         if (!_diagnosticsRecording.value) return@synchronized false
         if (diagnosticsSessionText.length < MAX_DIAGNOSTICS_SESSION_CHARS) {
-            diagnosticsSessionText.append("\\\\n\\\\n===== PAGE REPORT =====\\\\n")
+            diagnosticsSessionText.append("\\n\\n===== PAGE REPORT =====\\n")
             val remaining = (MAX_DIAGNOSTICS_SESSION_CHARS - diagnosticsSessionText.length).coerceAtLeast(0)
             diagnosticsSessionText.append(report.take(remaining))
             if (report.length > remaining) diagnosticsSessionTruncated = true
@@ -1499,7 +1499,7 @@ service = once(
 service = once(
     service,
     "    private const val LOSSLESS_MAX_PIXELS = 12_000_000L // KMK",
-    "    private const val MAX_DIAGNOSTICS_SESSION_CHARS = 500_000\\n    private const val LOSSLESS_MAX_PIXELS = 12_000_000L // KMK",
+    "    private const val MAX_DIAGNOSTICS_SESSION_CHARS = 500_000\n    private const val LOSSLESS_MAX_PIXELS = 12_000_000L // KMK",
     "Bound the diagnostic session memory use",
 )
 write(service_path, service)
