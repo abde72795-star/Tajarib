@@ -1382,3 +1382,26 @@ write(caption_test_path, caption_tests)
 
 print("Applied chapter-safe completion, non-cancelling lookahead, and Ascent th3 detection.")
 print("The existing translation batch planner and progressive dispatch policy are left unchanged.")
+
+
+# Make coroutine-based JUnit methods explicitly return Unit. Run 85's report showed
+# these methods were excluded during discovery because runBlocking inferred non-Unit types.
+for title in ["openai compatible call sends bearer key and parses text and usage","gemini call uses header key and reads candidate text","google sends a group in one request and restores each OCR segment","mymemory sends a short group in one request and restores each OCR segment","Yandex web groups OCR segments into one request and restores order","Reverso web groups OCR segments and sends the explicit language direction","Microsoft Bing web obtains a short-lived token and translates a grouped request","Microsoft Bing refreshes its page token and maps grouped OCR text","DeepL web sends adjacent OCR blocks together and restores their order","claude call uses x-api-key and version header"]:
+    path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationLogicTest.kt"
+    source = read(path)
+    old = "fun `" + title + "`() = runBlocking {"
+    new = "fun `" + title + "`(): Unit = runBlocking {"
+    source = once(source, old, new, "Make JUnit test return Unit: " + title)
+    write(path, source)
+
+path = "app/src/test/java/eu/kanade/tachiyomi/ui/reader/translate/PageOrderTest.kt"
+source = read(path)
+source = once(
+    source,
+    "fun `gate serves the lowest priority first and skips cancelled waiters`() = runBlocking {",
+    "fun `gate serves the lowest priority first and skips cancelled waiters`(): Unit = runBlocking {",
+    "Make PriorityGate JUnit test return Unit",
+)
+write(path, source)
+
+print("Corrected 11 coroutine-based JUnit methods that were previously skipped during discovery.")
