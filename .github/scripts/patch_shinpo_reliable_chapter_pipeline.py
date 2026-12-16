@@ -1553,3 +1553,59 @@ ui = once(
 write(ui_path, ui)
 
 print("Added reader-tools start/stop capture with a bounded full-page diagnostic export.")
+
+
+# Attach the effective engine/settings to OCR diagnostics and record the actual restoration/fallback.
+service_path = "app/src/main/java/eu/kanade/tachiyomi/ui/reader/translate/PageTranslationService.kt"
+service = read(service_path)
+service = once(
+    service,
+    """                    val rawReport = if (diagnose) {
+                        "engine=${scanOcr.id} lang=$ocrLanguage level=${ocrLevel()} regions=$regionCount ${bitmap.width}x${bitmap.height} " +
+                            "${diagnosticMs}ms region_pixel_budget=$maxOcrRegionPixels\\n== RAW (${recognisedLines.size}) ==\\n" + describeBlocks(recognisedLines) +
+                            autoReport + modelReport + retryReport +
+                            if (orientations.isEmpty()) "" else "\\n== ORIENTATIONS ==\\n$orientations"
+                    } else {""",
+    """                    val rawReport = if (diagnose) {
+                        "engine=${scanOcr.id} lang=$ocrLanguage level=$readLevel regions=$regionCount ${bitmap.width}x${bitmap.height} " +
+                            "${diagnosticMs}ms region_pixel_budget=$maxOcrRegionPixels\\n== PIPELINE SETTINGS ==\\n" +
+                            "selected_ocr=${preferences.ocrEngine().get()} scan_ocr=${scanOcr.id} quick_page=$quickPage " +
+                            "translation_engine=${preferences.engine().get()} source=$source target=$target " +
+                            "language_stage=${preferences.translationLanguageStage().get()} " +
+                            "secondary_language=${preferences.translationSecondaryLanguage().get()} " +
+                            "tertiary_language=${preferences.translationTertiaryLanguage().get()} " +
+                            "confidence=${preferences.ocrConfidenceThreshold().get()} " +
+                            "background_sensitivity=${preferences.ocrBackgroundSensitivity().get()} " +
+                            "quality_filters=${preferences.ocrQualityFiltersEnabled().get()} " +
+                            "batch_limits=400/700 min_context=100 inpaint=${style.inpaint} " +
+                            "restore_background=${style.restoreBackground}\\n== RAW (${recognisedLines.size}) ==\\n" +
+                            describeBlocks(recognisedLines) + autoReport + modelReport + retryReport +
+                            if (orientations.isEmpty()) "" else "\\n== ORIENTATIONS ==\\n$orientations"
+                    } else {""",
+    "Record effective OCR, translation, batching and restoration settings",
+)
+service = once(
+    service,
+    """            HayaiEraser.recordTime(inpaint, restoreNanos / 1_000_000, restored)
+            if (inpaint != InpaintModel.OPENCV) {
+                HayaiEraser.recordTime(InpaintModel.OPENCV, openCvNanos / 1_000_000, openCvRestored)
+            }
+            return !modelFailed""",
+    """            HayaiEraser.recordTime(inpaint, restoreNanos / 1_000_000, restored)
+            if (inpaint != InpaintModel.OPENCV) {
+                HayaiEraser.recordTime(InpaintModel.OPENCV, openCvNanos / 1_000_000, openCvRestored)
+            }
+            if (diagnosticsRecording.value) {
+                copyDiagnostics(
+                    "== RESTORATION == requested_model=${inpaint.id} background_enabled=${style.restoreBackground} " +
+                        "model_failed=$modelFailed model_restore_ms=${restoreNanos / 1_000_000} " +
+                        "model_regions=$restored fallback_restore_ms=${openCvNanos / 1_000_000} " +
+                        "fallback_regions=$openCvRestored",
+                )
+            }
+            return !modelFailed""",
+    "Record actual background restoration and OpenCV fallback results",
+)
+write(service_path, service)
+
+print("Expanded diagnostics with effective pipeline settings and background restoration outcomes.")
