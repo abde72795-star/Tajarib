@@ -385,7 +385,7 @@ internal object BubbleContextPlanner {
         // A 100+ character context always outranks a short four-bubble fallback elsewhere.
         val component = sortedComponents.firstOrNull {
             it.sumOf { bubble -> bubble.text.length } >= MIN_CONTEXT_CHARS
-        } ?: if (flushPending) sortedComponents.firstOrNull() else null
+        } ?: (if (flushPending) sortedComponents.firstOrNull() else null)
             ?: return null
 
         val selected = ArrayList<Bubble>()
