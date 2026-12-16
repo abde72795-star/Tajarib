@@ -1439,6 +1439,7 @@ service = once(
         }
         if (!started) return
         preferences.ocrDiagnostics().set(true)
+        preferences.requestRetranslate()
         analysisScope.launch {
             withUIContext {
                 Toast.makeText(application, "بدأ تسجيل تشخيص القارئ الكامل", Toast.LENGTH_SHORT).show()
