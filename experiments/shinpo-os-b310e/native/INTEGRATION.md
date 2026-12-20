@@ -60,7 +60,7 @@ fonts, key handling, battery driver, or power-management code needs changing:
 #define C_DIM      RGB(166, 157, 190)
 #define C_ACCENT   RGB(151, 101, 255)
 #define C_SEL_TEXT RGB(17, 13, 28)
-#define C_OK       RGB(151, 101, 255)
+#define C_OK       RGB(104, 220, 155)
 #define C_WARN     RGB(239, 179, 75)
 #define C_BAD      RGB(235, 75, 95)
 ```
@@ -83,3 +83,16 @@ fonts, key handling, battery driver, or power-management code needs changing:
 This integration has been source-reviewed against upstream `main` at the
 time of authoring. It has **not** yet been compiled against the upstream
 toolchain, run in QEMU, or tested on a physical B310E. Do not flash it yet.
+
+## Reproducible CI build
+
+`native/apply.py` applies the changes only to the pinned upstream commit
+`5d79556d08b27ebaeaf046016761a2a83e503151`. It checks the Git revision and
+requires every source anchor to occur exactly once. It refuses an unknown
+revision, a partial application, or pre-existing destination files.
+
+The GitHub Actions workflow
+`.github/workflows/shinpo-b310e-firmware.yml` builds the native payload and
+uploads `b310e-os.bin` as an experimental artifact. A successful build proves
+compilation and packaging only; it does not prove the payload boots on the
+owner's exact handset.
