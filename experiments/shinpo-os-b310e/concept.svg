@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="480" viewBox="0 0 128 160" role="img" aria-labelledby="title desc">
+<title id="title">Shinpo OS 128 by 160 concept</title>
+<desc id="desc">A lightweight dark feature-phone home screen with violet accents and a compact capsule battery indicator inspired by modern phone UI design.</desc>
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17113c"/><stop offset="1" stop-color="#090914"/></linearGradient>
+  <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a78bfa"/><stop offset="1" stop-color="#6d28d9"/></linearGradient>
+</defs>
+<rect width="128" height="160" rx="3" fill="#08080e"/>
+<rect x="0" y="0" width="128" height="13" fill="#11111b"/>
+<!-- status row -->
+<g fill="#f7f4ff">
+  <path d="M5 9V7h2v2zm3 0V5h2v4zm3 0V3h2v6z"/>
+  <text x="18" y="9" font-size="5" font-family="sans-serif">4G</text>
+</g>
+<text x="73" y="9" text-anchor="end" font-size="6" fill="#f7f4ff" font-family="sans-serif">21:47</text>
+<!-- One UI-inspired capsule battery -->
+<rect x="91" y="2.2" width="29" height="8.2" rx="4.1" fill="#252333" stroke="#aaa1c8" stroke-width=".65"/>
+<rect x="92.2" y="3.4" width="20.8" height="5.8" rx="2.9" fill="url(#violet)"/>
+<text x="106.5" y="7.7" text-anchor="middle" font-size="4.5" font-weight="700" fill="#fff" font-family="sans-serif">72</text>
+<path d="M116.2 4.5h1.8v3h-1.8" fill="#aaa1c8"/>
+<!-- greeting -->
+<text x="64" y="26" text-anchor="middle" fill="#eeeaff" font-size="10" font-weight="600" font-family="sans-serif">Shinpo</text>
+<text x="64" y="33" text-anchor="middle" fill="#a9a3bd" font-size="5" font-family="sans-serif">السبت · 20 ديسمبر</text>
+<!-- wallpaper mountains -->
+<rect x="5" y="39" width="118" height="49" rx="4" fill="url(#sky)"/>
+<circle cx="99" cy="51" r="6" fill="#d8d1ff"/>
+<path d="M5 82 29 54 43 69 60 47 91 82Z" fill="#49328c"/>
+<path d="m29 54 8 10-7-3-8 9zm31-7 13 18-11-6-9 10z" fill="#b6a6ff"/>
+<path d="M5 83 35 67 52 78 77 61 123 84v4H5Z" fill="#24194e"/>
+<path d="M5 84h118" stroke="#8b5cf6" stroke-width=".6"/>
+<!-- menu cards -->
+<g font-family="sans-serif">
+  <rect x="5" y="94" width="57" height="25" rx="4" fill="#171521" stroke="#34284f" stroke-width=".6"/>
+  <rect x="66" y="94" width="57" height="25" rx="4" fill="#171521" stroke="#34284f" stroke-width=".6"/>
+  <circle cx="17" cy="106" r="6" fill="#6d28d9"/><path d="M15 103v6l5-3z" fill="#fff"/>
+  <text x="39" y="104" text-anchor="middle" font-size="6" fill="#f7f4ff">الموسيقى</text>
+  <text x="39" y="112" text-anchor="middle" font-size="4.5" fill="#aaa3bb">Music</text>
+  <path d="M78 102h10v8H78zM80 100h6" stroke="#c4b5fd" fill="none" stroke-width="1"/>
+  <text x="105" y="104" text-anchor="middle" font-size="6" fill="#f7f4ff">الملفات</text>
+  <text x="105" y="112" text-anchor="middle" font-size="4.5" fill="#aaa3bb">Files</text>
+</g>
+<rect x="5" y="124" width="118" height="21" rx="4" fill="#171521" stroke="#34284f" stroke-width=".6"/>
+<text x="12" y="133" font-size="6" fill="#c4b5fd" font-family="sans-serif">●</text>
+<text x="20" y="133" font-size="6" fill="#f7f4ff" font-family="sans-serif">القائمة</text>
+<text x="20" y="140" font-size="4.5" fill="#aaa3bb" font-family="sans-serif">الاتصال · الرسائل · الإعدادات</text>
+<path d="M5 150H123" stroke="#6d28d9" stroke-width=".7"/>
+<text x="8" y="157" font-size="5.5" fill="#c4b5fd" font-family="sans-serif">قائمة</text>
+<text x="120" y="157" text-anchor="end" font-size="5.5" fill="#c4b5fd" font-family="sans-serif">جهات الاتصال</text>
+</svg>
