@@ -103,20 +103,37 @@ not block or execute L1 operations. It submits bounded requests to the worker
 and receives bounded responses through a queue. No heap allocation is
 permitted in the DSP interrupt handler.
 
-## 6. Transport decision
+## 6. Transport decision — source-verified
 
-The upstream design document mentions USB CDC-ACM for L1CTL-to-PC development,
-but the audited `os/net` implementation is an RNDIS/TCP shell, not proof that
-a CDC-ACM L1CTL endpoint already exists. Before coding transport framing, inspect
-the current USB driver and select one explicit transport:
+The pinned source has `os/drivers/usb.c`, `usb_msc.c` and
+`usb_rndis.c`; no CDC-ACM driver or CDC endpoint was found. The existing
+network stack exposes TCP server APIs through RNDIS:
 
-- preferred for the planned host setup: CDC-ACM, if the current USB device
-  implementation exposes a reliable serial endpoint;
-- otherwise a dedicated TCP listener over the existing RNDIS stack, using a
-  documented stream framing scheme compatible with the chosen host shim.
+- `net_start()`, `tcp_listen()`, `tcp_accept()`, `tcp_read()`,
+  `tcp_write()`, `tcp_flush()`, `tcp_close()`.
+- The current TCP shell uses ports 23 and 2323. Reserve a separate port for
+  the L1CTL service (proposed 4242; confirm it is unused before implementation).
 
-Do not silently assume one TCP read equals one L1CTL packet. TCP is a byte
-stream; packet boundaries must be framed and bounded.
+The inspected OsmocomBB host implementation
+(`src/host/layer23/src/common/l1l2_interface.c`, commit
+`71c2958f912681cbf45dcef930c9ac5d064ee231`) uses a Unix stream socket and
+frames every L1CTL packet as a **16-bit network-byte-order length followed by
+that many message bytes**. A small host-side TCP-to-Unix-socket bridge can
+therefore connect OsmocomBB's expected local socket to the phone's RNDIS/TCP
+service without changing the L1CTL ABI.
+
+Implementation requirements:
+- Treat TCP as a byte stream: implement `read_exact(2)` for the length and
+  `read_exact(len)` for the packet body; handle partial reads and disconnects.
+- Reject zero-length packets and lengths above the OsmocomBB 256-byte host
+  limit before allocating or copying.
+- Serialize replies with the same 16-bit network-byte-order length prefix.
+- Use a dedicated listener, not the interactive shell port; one client at a
+  time for the first milestone.
+- Do not add a CDC-ACM implementation just for this bridge. RNDIS/TCP is the
+  existing transport and requires less hardware/USB change.
+- The TCP worker must submit validated requests to the high-priority L1 worker;
+  it must not run time-critical DSP/L1 scheduling itself.
 
 ## 7. First implementation files (proposed)
 
