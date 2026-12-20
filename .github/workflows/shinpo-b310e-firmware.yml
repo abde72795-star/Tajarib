@@ -39,13 +39,22 @@ jobs:
         run: |
           python3 experiments/shinpo-os-b310e/native/apply.py upstream
 
-      - name: Use HTTPS for pinned FatFs dependency
-        working-directory: upstream
+      - name: Vendor pinned FatFs R0.15a from Git mirror
         run: |
-          # Upstream currently downloads FatFs over plain HTTP, which returns 403 on GitHub runners.
-          # Change only the transport scheme; upstream SHA-256 verification remains mandatory.
-          sed -i 's|http://elm-chan.org/fsw/ff/arc/ff15a.zip|https://elm-chan.org/fsw/ff/arc/ff15a.zip|' scripts/targets/os.sh
-          grep -q 'https://elm-chan.org/fsw/ff/arc/ff15a.zip' scripts/targets/os.sh
+          # elm-chan.org is unreachable from this runner. Use the exact R0.15a
+          # source commit mirrored by abbrev/fatfs; do not upgrade to R0.15b/R0.16.
+          git clone --filter=blob:none https://github.com/abbrev/fatfs.git fatfs-upstream
+          git -C fatfs-upstream checkout --detach 44b3c38b23d29ad0c384db04929b20709c58b9e6
+          test "$(git -C fatfs-upstream rev-parse HEAD)" = "44b3c38b23d29ad0c384db04929b20709c58b9e6"
+          mkdir -p upstream/build/fatfs/source
+          cp fatfs-upstream/source/ff.c \
+             fatfs-upstream/source/ff.h \
+             fatfs-upstream/source/diskio.h \
+             fatfs-upstream/source/ffunicode.c \
+             upstream/build/fatfs/source/
+          cp fatfs-upstream/LICENSE.txt upstream/build/fatfs/
+          test -s upstream/build/fatfs/source/ff.c
+          grep -q 'R0.15a' fatfs-upstream/source/00history.txt
 
       - name: Build B310E firmware payload
         working-directory: upstream
