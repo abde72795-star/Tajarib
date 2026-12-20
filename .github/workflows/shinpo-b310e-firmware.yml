@@ -56,17 +56,57 @@ jobs:
           test -s upstream/build/fatfs/source/ff.c
           grep -q 'R0.15a' fatfs-upstream/source/00history.txt
 
-      - name: Build B310E firmware payload
+      - name: Build B310E OS payload
         working-directory: upstream
         run: bash build.sh os
 
-      - name: Verify output and publish artifact
+      - name: Verify OS load contract
         run: |
-          test -s upstream/sdcard/payloads/b310e-os.bin
-          file upstream/sdcard/payloads/b310e-os.bin
-          stat -c "Firmware payload size: %s bytes" upstream/sdcard/payloads/b310e-os.bin
+          python3 - <<'PY'
+          import pathlib
+          import struct
+          import subprocess
 
-      - name: Upload experimental firmware payload
+          root = pathlib.Path("upstream")
+          image = root / "sdcard/payloads/b310e-os.bin"
+          elf = root / "build/os/b310e-os.elf"
+          assert image.is_file() and image.stat().st_size > 0, "missing OS payload"
+          size = image.stat().st_size
+          assert size <= 0x003F0000, f"payload {size:#x} exceeds boot LOAD_MAX 0x3f0000"
+
+          first, = struct.unpack("<I", image.read_bytes()[:4])
+          assert first == 0xE59FF018, f"unexpected first vector word: {first:#010x}"
+
+          symbols = {}
+          output = subprocess.check_output(
+              ["arm-none-eabi-nm", "-n", str(elf)], text=True
+          )
+          for line in output.splitlines():
+              fields = line.split()
+              if len(fields) == 3 and fields[2] in {"_vectors", "_start"}:
+                  symbols[fields[2]] = int(fields[0], 16)
+
+          assert symbols.get("_vectors") == 0x04000000, (
+              f"_vectors must be at PSRAM base: {symbols.get('_vectors')!r}"
+          )
+          start = symbols.get("_start")
+          assert start is not None and 0x04000000 <= start < 0x043F0000, (
+              f"_start outside permitted OS image range: {start!r}"
+          )
+          print(f"OS payload: {size} bytes; first vector={first:#010x}")
+          print(f"_vectors={symbols['_vectors']:#010x}; _start={start:#010x}")
+          PY
+          file upstream/sdcard/payloads/b310e-os.bin
+
+      - name: Build and validate NOR bootloader without flashing
+        working-directory: upstream
+        run: |
+          # This is a CI-only build/check. Never write this image to a handset.
+          bash build.sh boot
+          python3 boot/mkboot.py info build/boot/b310e-boot.bin
+          test "$(stat -c %s build/boot/b310e-boot.bin)" -le 65536
+
+      - name: Upload experimental OS payload only
         uses: actions/upload-artifact@v4
         with:
           name: shinpo-os-sm-b310e-experimental
