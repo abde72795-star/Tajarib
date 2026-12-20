@@ -56,22 +56,6 @@ jobs:
           test -s upstream/build/fatfs/source/ff.c
           grep -q 'R0.15a' fatfs-upstream/source/00history.txt
 
-      - name: Stage pinned FatFs R0.15a sources offline
-        run: |
-          set -euo pipefail
-          src="experiments/shinpo-os-b310e/vendor/fatfs-r0.15a"
-          dst="upstream/build/fatfs/source"
-          mkdir -p "$dst"
-          for file in ff.c ff.h diskio.h ffunicode.c; do
-            test -s "$src/$file"
-            cp "$src/$file" "$dst/$file"
-          done
-          test -s "$src/LICENSE.txt"
-          grep -q 'R0.15a' "$src/ff.c"
-          grep -q 'FF_DEFINED 80286' "$src/ff.h"
-          cp "$src/LICENSE.txt" upstream/build/fatfs/FatFs-LICENSE.txt
-          echo "Staged pinned FatFs R0.15a sources; upstream SHA-verified archive download is bypassed."
-
       - name: Build B310E firmware payload
         working-directory: upstream
         run: bash build.sh os
