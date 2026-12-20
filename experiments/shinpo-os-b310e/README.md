@@ -26,11 +26,12 @@ again from the UI.
 - [x] Static 128×160 visual concept: `concept.svg`.
 - [x] Native C battery capsule implementation:
   `native/os/ui/shinpo_battery.c` and `shinpo_battery.h`.
-- [x] Exact upstream integration notes:
-  `native/INTEGRATION.md`.
-- [ ] Apply the native UI integration to a working firmware source tree.
-- [ ] Build with the upstream ARM toolchain.
+- [x] Exact upstream integration notes and pinned patcher:
+  `native/INTEGRATION.md` and `native/apply.py`.
+- [x] GitHub Actions firmware build workflow added.
+- [ ] Confirm CI build succeeds and inspect its firmware artifact.
 - [ ] Run the upstream UI/QEMU tests.
+- [ ] Validate on the exact physical phone and LCD revision.
 - [ ] Validate on the exact physical phone and LCD revision.
 
 ## Boot and installation safety
