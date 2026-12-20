@@ -1,0 +1,58 @@
+name: Shinpo OS — SM-B310E native firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - experiment/shinpo-os-b310e-ui
+    paths:
+      - "experiments/shinpo-os-b310e/**"
+      - ".github/workflows/shinpo-b310e-firmware.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-native-firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      B310E_BUILD_JOBS: 2
+    steps:
+      - name: Checkout Shinpo experiment
+        uses: actions/checkout@v4
+
+      - name: Install native firmware toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git python3 gcc-arm-none-eabi \
+            binutils-arm-none-eabi libnewlib-arm-none-eabi \
+            curl unzip perl
+
+      - name: Checkout pinned B310E-OS source
+        run: |
+          git clone https://github.com/Flee-Time/SM-B310E.git upstream
+          git -C upstream checkout --detach 5d79556d08b27ebaeaf046016761a2a83e503151
+
+      - name: Apply Shinpo native UI patch
+        run: |
+          python3 experiments/shinpo-os-b310e/native/apply.py upstream
+
+      - name: Build B310E firmware payload
+        working-directory: upstream
+        run: bash build.sh os
+
+      - name: Verify output and publish artifact
+        run: |
+          test -s upstream/sdcard/payloads/b310e-os.bin
+          file upstream/sdcard/payloads/b310e-os.bin
+          stat -c "Firmware payload size: %s bytes" upstream/sdcard/payloads/b310e-os.bin
+
+      - name: Upload experimental firmware payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: shinpo-os-sm-b310e-experimental
+          path: upstream/sdcard/payloads/b310e-os.bin
+          if-no-files-found: error
+          retention-days: 14
